@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="build_error_base_sdk_unknown">%1$s の最小 SDK を確認できません。有効な最小 SDK を宣言したベース APK を選択してから再試行してください。</string>
+    <string name="build_error_base_sdk_minimum">%1$s には API %2$d 以上が必要です。このプロジェクトの min_sdk は %3$d、target_sdk は %4$d です。互換性のあるベース APK を選択するか、init.lua の min_sdk を %2$d 以上に変更してください。</string>
+    <string name="build_error_base_sdk_both">%1$s には API %2$d 以上が必要です。このプロジェクトの min_sdk は %3$d、target_sdk は %4$d です。互換性のあるベース APK を選択するか、init.lua の両方の値を %2$d 以上に変更してください。target_sdk は min_sdk 以上にしてください。</string>
+</resources>

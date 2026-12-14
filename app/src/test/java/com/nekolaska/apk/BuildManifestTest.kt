@@ -451,7 +451,7 @@ class BuildManifestTest {
     ): BuildPreflight {
         val base = temp.newFile("base.apk")
         return BuildPreflight(
-            FrozenBaseApk(base, ApkIdentity("com.androlua", "base", 10), base.path, 0, "", 0),
+            FrozenBaseApk(base, ApkIdentity("com.androlua", "base", 10), base.path, 0, "", 0, minSdk = 21),
             FrozenProject(temp.newFolder("project"), keepIcon = true, compiledLua = null),
             ProjectInitValues(appName, "org.example.project", versionName, 42, false, 34, 21, "", permissions),
             BuildOptions(

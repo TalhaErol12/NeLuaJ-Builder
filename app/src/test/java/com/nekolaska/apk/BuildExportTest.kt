@@ -120,6 +120,38 @@ class BuildExportTest {
     }
 
     @Test
+    fun missingSidecarAtCommitRollsBackApkAndReceipt() {
+        val builds = temp.newFolder("builds")
+        val apk = temp.newFile("signed.apk").apply { writeText("apk bytes") }
+        val idsig = temp.newFile("signed.apk.idsig").apply { writeText("idsig bytes") }
+        val receipt = builds.resolve(apkName + BUILD_RECORD_SUFFIX)
+        var removed = false
+        assertThrows(IOException::class.java) {
+            exportBuild(builds, apkName, apk, idsig, Properties()) {
+                if (receipt.isFile && !removed) removed = builds.resolve("$apkName.idsig").delete()
+            }
+        }
+        assertTrue(removed)
+        assertTrue(builds.list().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun unexpectedSidecarAtCommitIsPreservedAndExportUsesAnotherName() {
+        val builds = temp.newFolder("builds")
+        val apk = temp.newFile("signed.apk").apply { writeText("apk bytes") }
+        val receipt = builds.resolve(apkName + BUILD_RECORD_SUFFIX)
+        val stray = builds.resolve("$apkName.idsig")
+        val result = exportBuild(builds, apkName, apk, null, Properties()) {
+            if (receipt.isFile && !stray.exists()) stray.writeText("unrelated")
+        }
+        assertEquals("unrelated", stray.readText())
+        assertFalse(builds.resolve(apkName).exists())
+        assertFalse(receipt.exists())
+        assertEquals("${apkName.removeSuffix(".apk")}-2.apk", result.file.name)
+        assertTrue(builds.resolve(result.file.name + BUILD_RECORD_SUFFIX).isFile)
+    }
+
+    @Test
     fun changedPublicSidecarPreventsPublishingHistory() {
         val builds = temp.newFolder("builds")
         val apk = temp.newFile("signed.apk").apply { writeText("apk bytes") }

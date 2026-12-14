@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="build_error_base_sdk_unknown">無法確認基礎執行環境 %1$s 的最低 SDK。請選擇最低 SDK 宣告有效的基礎 APK 後再試。</string>
+    <string name="build_error_base_sdk_minimum">基礎執行環境 %1$s 最低需要 API %2$d。專案目前使用 min_sdk %3$d、target_sdk %4$d。請選擇相容的基礎 APK，或在 init.lua 中將 min_sdk 至少提高到 %2$d。</string>
+    <string name="build_error_base_sdk_both">基礎執行環境 %1$s 最低需要 API %2$d。專案目前使用 min_sdk %3$d、target_sdk %4$d。請選擇相容的基礎 APK，或在 init.lua 中將兩項都至少提高到 %2$d，並保持 target_sdk 不低於 min_sdk。</string>
+</resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_legacy_match">旧記録 · パッケージ名のみ一致</string>
+    <string name="history_package_changed">同じフォルダ · パッケージ名が異なります</string>
+    <string name="history_legacy_hint">この記録にはプロジェクトのパスがありません。同じパッケージ名を使う別のプロジェクトの記録かもしれません。</string>
+    <string name="history_package_changed_hint">記録されたフォルダは %1$s です。保存済みのパッケージ名と異なります。名前を変更したか、別のプロジェクトがこのフォルダを使っていた可能性があります。</string>
+    <string name="history_project_hint">記録されたフォルダは %1$s です。以前このフォルダを使っていた別のプロジェクトの記録かもしれません。</string>
+</resources>

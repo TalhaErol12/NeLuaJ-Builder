@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_legacy_match">舊記錄 · 僅套件名稱相符</string>
+    <string name="history_package_changed">目錄相同 · 套件名稱不同</string>
+    <string name="history_legacy_hint">舊記錄未儲存專案路徑，可能來自使用相同套件名稱的其他專案。</string>
+    <string name="history_package_changed_hint">記錄的目錄為 %1$s，套件名稱與目前儲存的不同。可能改過套件名稱，也可能是其他專案用過此目錄。</string>
+    <string name="history_project_hint">記錄的目錄為 %1$s。如果其他專案曾使用此目錄，這筆記錄也可能屬於該專案。</string>
+</resources>

@@ -1,6 +1,8 @@
 package com.nekolaska.apk
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,6 +25,51 @@ class BuildHistoryTest {
         assertEquals(HISTORY_LIMIT, entries.size)
         assertEquals("build-${HISTORY_LIMIT + 2}.apk", entries.first().target.apkName)
         assertEquals("build-3.apk", entries.last().target.apkName)
+    }
+
+    @Test
+    fun sameNameAndPackageNeverOverrideADifferentRecordedPath() {
+        val storage = temporary.newFolder("storage")
+        val builds = storage.resolve("LuaJ/Builds").apply { mkdirs() }
+        fun projectPath(parent: String): String {
+            val folder = storage.resolve("LuaJ/Projects/$parent/Demo").apply { mkdirs() }
+            return historyProjectPath(resolveSelectedProject(folder, storage), storage)
+        }
+        val first = projectPath("甲")
+        val second = projectPath("乙")
+        assertEquals("甲/Demo", first)
+        assertEquals("乙/Demo", second)
+        exportFixture(builds, "first.apk", first, 10000)
+        exportFixture(builds, "second.apk", second, 20000)
+        exportFixture(builds, "flat.apk", "Demo", 30000)
+        exportFixture(builds, "blank.apk", "", 40000)
+        exportFixture(builds, "alias.apk", "乙/../甲/Demo", 50000)
+
+        for ((path, apk) in listOf(first to "first.apk", second to "second.apk")) {
+            val entry = readBuildHistory(storage, path, "com.example.app") {}.single()
+            assertEquals(apk, entry.target.apkName)
+            assertEquals(path, entry.projectPath)
+            assertFalse(entry.packageChanged)
+        }
+    }
+
+    @Test
+    fun reusedPathKeepsEarlierPackagesDistinctFromLegacyPackageMatches() {
+        val storage = temporary.newFolder("storage")
+        val builds = storage.resolve("LuaJ/Builds").apply { mkdirs() }
+        exportFixture(builds, "earlier.apk", "Demo", 10000)
+        exportFixture(builds, "legacy.apk", null, 20000)
+        val earlier = readBuildHistory(storage, "Demo", "com.example.replacement") {}.single()
+        assertEquals("earlier.apk", earlier.target.apkName)
+        assertEquals("Demo", earlier.projectPath)
+        assertTrue(earlier.packageChanged)
+        assertFalse(readBuildHistory(storage, "Demo", null) {}.single().packageChanged)
+
+        val legacy = readBuildHistory(storage, "Elsewhere", "com.example.app") {}.single()
+        assertEquals("legacy.apk", legacy.target.apkName)
+        assertNull(legacy.projectPath)
+        assertFalse(legacy.packageChanged)
+        assertTrue(readBuildHistory(storage, "Elsewhere", null) {}.isEmpty())
     }
 
     @Test

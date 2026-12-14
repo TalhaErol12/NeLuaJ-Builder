@@ -2,21 +2,45 @@
 
 本文面向后续维护者，记录 NeLuaJ+ Builder 与主应用之间的稳定协议、配置安全边界、构建流水线、签名与安装流程，以及修改后的验证方法。
 
-续接当前工作先看[工作台改版与模拟器联验](#工作台改版与模拟器联验)。当前 Debug 包、已签发的底栏修正版及更早的对照包分别记录。
+续接当前工作先看[Standard 试验与运行时资产](#standard-试验与运行时资产)和[最近测试](#测试临时目录与交接)。[工作台改版与模拟器联验](#工作台改版与模拟器联验)保留过往对照。
 
 ## 1. 仓库与版本基线
+
+**2026-12-14 开发进度**　[三种输出与成对验证](#三种输出与成对验证)已覆盖编译模式、历史归属、缓存失效和两种底包的未签名组装。本轮 Builder 升至 1.3.4（15），默认底包仍为 IDE。签名工程成品的回执与独立启动待对照。
+
+### Standard 试验与运行时资产
+
+2026-12-14 更新。顶部底包设置和打包选项均可打开 `BaseRuntimeDialog`。本体仍为默认，Standard（试验）和自定义包名可显式选择。沿用全局 `config/baseApkPackage`，选择本体或清空自定义输入后确认会移除键。缺包仍保留已有选择。预览按已安装包查询单 APK、版本和最低 SDK，关闭对话框或选项页恢复时重新读取，即使包名没变也要更新安装状态。
+
+预检以冻结 APK 和冻结工程为准。`frozenBaseMinSdk` 核对二进制清单与同一归档解析结果，无法确定或冲突则拒绝。若工程 `min_sdk` 低于底包最低 API，显示具体值、可用处理方式和底包设置入口。若 `target_sdk` 也不足则提示两项。未声明仍按 21/29，当前本体与 Standard 均要求 26，旧工程须先选择兼容底包或主动调整配置。禁止自动改工程或切换底包。确认页使用冻结的来源与最低 API，回执新增 `base.minSdk`、`app.minSdk`、`app.targetSdk`。
+
+`D:/NeLuaJ-Test/p1-sora-popup-1214/` 记录首包 `Builder-2026-12-14_12_23_31-1.3.3.APK`（SHA-256 `4c7d94313dfd15c3def382ede75f70927c402b94985b285e7a81b456344eadbb`）。使用本轮 Standard 为夹具，112 项 JVM 全过。Android 14 只读 AVD 用 LegacyQA 21/29 验证拒绝、NavCheck 26/33 验证进入复核页。发现重新选择同名包时摘要没有更新，修复包 `Builder-2026-12-14_12_46_12-1.3.3.APK`（SHA-256 `9bd537714320a2e49b385d52b9ef6408f56329cefa011c0e1e20aae41be85799`）重跑 BaseRuntimeChoiceTest 与 BaseSdkTest 共 9 项通过，`builder-fix/` 验证安装前后摘要及恢复默认。无新增设备签名或导出证据。详见本体仓库 `docs/RUNTIME_INVENTORY.md` 的「独立工作台与底包预检」。
+
+2026-12-12：在打包选项中输入已安装的单 APK 包名 `github.znzsofficial.neluaj.standard` 可试用 Standard，清空输入并确认恢复本体。该选择跨工程保存。两种底包均沿用输入冻结、权限改写、签名与导出流程。
+
+`RuntimeAssets.kt` 只从冻结的底包复制 `assets/PublicSuffixDatabase.list`，供 OkHttp Android 查询域名后缀。复制在解码缓存恢复和工程资产写入之后执行，独立于 dexopt 选项，无需清理旧缓存。没有该文件的底包保持原行为；工程同名文件内容相同时可用，内容不同或同名目录会在预检失败，改名后重新预检。不得整体保留底包 assets，以免泄漏 IDE 或旧工程脚本。
+
+真实重建测试 `BuildPipelineTest` 可将 `NELUAJ_BUILDER_TEST_BASE_APK` 分别指向本体 Debug 与 Standard，单独运行同一测试任务。两者都保留公共服务与 FileProvider；只有本体应包含 Agent 保活服务。测试核对冷／热及缓存损坏重建后的后缀表字节。19:22 Debug 实测见同级本体仓库 `docs/RUNTIME_INVENTORY.md` 的「R1 扩展验收」。
 
 - Builder 仓库：`NeLuaJ+Builder`
 - 主应用仓库：`NeLuaJ+`
 - Builder applicationId / namespace：`com.nekolaska.Builder`
 - Builder 入口 Activity：`com.nekolaska.MainActivity`
-- 当前 Android 配置：`minSdk 26`、`targetSdk 37`、`compileSdk 37`
+- 当前 Android 配置：`minSdk 26`、`targetSdk 37`、编译平台 **37.2**（`release(37) { minorApiLevel = 2 }`）。构建机安装 `sdkmanager "platforms;android-37.2"`；工程的 SDK 仍由 `init.lua` 决定。
 - 构建进程使用 JDK 21，应用 Java/Kotlin toolchain 为 17；具体 Gradle、AGP 和 Kotlin 版本以当前配置为准。
 - APKEditor 源码位于 `app/src/main/java/com/reandroid/apkeditor/`，当前基于 1.4.x 代码。
 
 版本号和工具链可能升级，因此修改前应以 `app/build.gradle.kts`、`gradle/libs.versions.toml` 和 `gradle/wrapper/gradle-wrapper.properties` 为准。
 
 存储授权、项目列表、项目配置、打包选项、打包进度和历史的标题跟随系统语言。标题和标题栏菜单提供简体中文、繁体中文、日文，默认资源为英语；项目名、路径、APK 等内容保持原样。新增页面时用 Android 字符串资源，勿在 Fragment 写固定标题。
+
+### 三种输出与成对验证
+
+- `BuildOptions.luaMode` 贯通选项、冻结副本、预检详情与回执。原样保留 `as_is` 对应旧开关关闭，精简字节码 `stripped` 对应旧开关开启，调试字节码 `debug` 使用相对源码名并保留可用行号。回执新增 `lua.mode`，仍写 `lua.precompiled`。精简模式仍含常量，不能保护密钥。已有字节码丢失的调试数据无法恢复。
+- `LuaCompileModeTest` 用可信夹具核对入口、模块与配置。原样与调试模式报错能定位到脚本第 3 行，精简模式丢失该行号。预检只静态加载工程脚本。历史以工程相对路径区分，路径相同但包名变化时提示，缺路径的旧记录只按包名匹配并标明限制。同路径同包名重用仍无法区分。安装和分享继续核对产物。
+- 解包缓存格式 2 核对底包路径、长度、摘要和 DEX 选项。仅切 Lua 模式可复用，切换底包、同路径更新、缺文件或损坏标记均须重建。清理损坏标记时不跟随符号链接。
+- `D:/NeLuaJ-Test/next-integration-1214/` 保留 121 项 JVM 回归、`Builder-2026-12-14_15_49_48-1.3.3.APK`（SHA-256 `5d9db8ec3643c5b39e2a472198a43314654c77633fd946d73bd9a6528c294fdd`）和 Android 14 预检记录。设备仅切换到调试模式、检查详情。未触发签名。
+- 复现成对测试时，`NELUAJ_BUILDER_PAIR_DIR` 指向包含 `debug.apk`、`standard.apk` 和可信清单样本 `R1_list/` 的临时目录。通过本体 `tools/with-test-temp.ps1` 调用本仓 Gradle，筛选 `com.nekolaska.apk.BuildPipelineTest.comparesUnsignedTemplateAcrossBasesAndLuaModes`。未提供目录则跳过此项。每轮新建 `pairs-*`，保留六份未签名 APK 和预检属性。它们不具备已签名回执的证明力。对照结果见同级本体 `docs/RUNTIME_INVENTORY.md`。
 
 ## 2. NeLuaJ+ 到 Builder 的打开协议
 
@@ -134,8 +158,8 @@ user_permission
 
 当前流水线：
 
-1. 选项页先显示底包名称、版本、当前签名身份及 Lua 预编译。签名组合本身可提前校验；依赖 SDK 的结果先提示，预检再读取工程副本中的实际配置并决定能否继续。缺失底包或实际拆分 APK 不能继续。系统返回空或 `null` 的 `splitNames` 按无拆分处理，清单和其他拆分标记仍核对。
-2. 从工程副本读取 `init.lua`、根级 `main.lua`、图标和 `welcome.lua`。预检静态加载 `.lua` 和已有 `.luac` 以验证语法与底包能力，不执行这些文件。开启 Lua 预编译时写入字节码；关闭时逐字节复制。复制期间发现文件内容变化则提示重新预检。
+1. 选项页先显示底包名称、版本、当前签名身份及 Lua 输出模式。签名组合本身可提前校验；依赖 SDK 的结果先提示，预检再读取工程副本中的实际配置并决定能否继续。缺失底包或实际拆分 APK 不能继续。系统返回空或 `null` 的 `splitNames` 按无拆分处理，清单和其他拆分标记仍核对。
+2. 从工程副本读取 `init.lua`、根级 `main.lua`、图标和 `welcome.lua`。预检静态加载 `.lua` 和已有 `.luac` 以验证语法与底包能力，不执行这些文件。按模式输出 `.lua`，显式 `.luac` 校验后原样复制。复制期间发现文件内容变化则提示重新预检。
 3. 确认页显示工程与底包的实际包名、版本、预计输出、Lua 处理方式、图标与启动页来源、非默认选项和可展开的签名证书 SHA-256。确认使用该份副本；需要纳入随后保存的修改时，应返回选项并重新预检。
 4. APKEditor 解包或恢复解包缓存，应用配置和资源并复制固定的资源文件。启用类移除时，返回键只收起选择器，打包仍等待；明确选择移除、保留继续或取消才改变状态。签名前读回二进制清单；未拆 DEX 时另核对每个 `classes*.dex` 的名称、长度及 CRC。
 5. 签名时复核已确认的证书，验包名、版本和所有勾选的签名方案。常规验签跳过较早方案时会补验；开启 V4 时同时验证 `.idsig`。已确认的证书变更会使本次操作失败，不发布结果。
@@ -169,15 +193,17 @@ Builder `1.3.3`（版本码 `14`）与本体 `75` 配套。打包页滚动、按
 
 每次构建使用 `cacheDir/apk_builds/` 下的独立目录。`BuildWorkspace.mutex` 串行化 APKEditor 解包、重建和清缓存；等待用户选 Smali 时释放锁，此时仍保留活动工作区。实删 Smali 后重建禁用旧 DEX 缓存。
 
-反编译缓存由基础 APK canonical path、文件大小、SHA-256、deDex，以及开启 deDex 时的 Smali 开关共同校验。缓存文件清单核对相对路径、类型和长度；文件被系统回收或旧标记缺少清单时，本次从底包重新解包一次。
+反编译缓存由基础 APK canonical path、文件大小、SHA-256、deDex，以及开启 deDex 时的 Smali 开关共同校验。格式 2 在复制时计算文件摘要，恢复时核对相对路径、类型和 SHA-256；旧格式、同长度损坏或文件缺失会触发重新解包。缓存写入失败时仍可使用当前工作目录继续；取消仍会终止构建。日志中的 `Base decode`、`Cache write`、`Cache restore` 分别记录对应阶段的耗时。
 
 APKEditor 解包/构建与 APK 签名 API 是阻塞调用，协程取消只能在阶段之间检查。修改流水线时应在耗时阶段后及导出前保留 `ensureActive()`，防止页面离开后继续签名或覆盖已有产物。
+
+2026-12-12 Android 14 AVD：`Builder-2026-12-12_14_53_20-1.3.3.APK`，完整底包 `app-75-2026-12-12_14_53_13.APK`，工程 `demo1`。复用每次目录遍历的复制缓冲区后，冷启动从确认至类选择器用时 142.6 秒，其中解码 131.5 秒、写缓存 4.1 秒；热启动 10.5 秒，其中恢复缓存 4.9 秒。两次按返回均回到等待，未计后续重建和导出。102 项 JVM 测试零跳过，含实际底包重建、同长度 DEX 损坏与缺文件恢复。证据目录 `D:/NeLuaJ-Test/neluaj-ui-avd-20261207/review-dec12-candidate`。完整本体的冷解码仍是主要耗时项。
 
 ### 导出事务
 
 APK、可选的 V4 `.idsig` 与 `.build.properties` 构建记录作为一组导出。文件名含包名和版本码，遇到重名选择新的后缀；使用独占创建，已有文件不被覆盖。取消或失败清理本次创建的文件；共享存储上多个文件不保证在强杀或断电时原子发布。
 
-构建记录包含底包包名／版本及摘要、工程包名／版本、Lua 预编译状态、实际验证的签名方案、证书 SHA-256、APK 摘要及本次产物的实际文件名。新记录还保存项目在 `LuaJ/Projects` 下的相对路径和 APK 字节数。
+构建记录包含底包包名／版本及摘要、工程包名／版本、Lua 输出模式与预编译状态、实际验证的签名方案、证书 SHA-256、APK 摘要及本次产物的实际文件名。新记录还保存项目在 `LuaJ/Projects` 下的相对路径和 APK 字节数。
 
 APK 文件名必须：
 
@@ -310,7 +336,7 @@ Windows PowerShell 也可使用：
 - `WelcomeXmlTest`：沙箱执行 `welcome.lua`、简单字段和 `layers`。
 - `CompileUtilTest`：旧底包兼容、跨 `try` 循环跳转的 ABI 检查和字节码扩展字。
 
-`BuildPipelineTest` 需要本地 NeLuaJ+ Debug 底包，经 APKEditor 实际解包和重建再读回。使用包含 Lua 前台服务、通知监听、沙盒、Agent 保活及 `FileProvider` 的底包；不指定路径时跳过。Windows 示例：
+`BuildPipelineTest` 需要本地 NeLuaJ+ Debug 或 Standard 底包，经 APKEditor 实际解包和重建再读回。两者都需要 Lua 前台服务、通知监听、沙盒及 `FileProvider`，Standard 不应注册 Agent 保活；不指定路径时跳过。Windows 示例：
 
 ```powershell
 $env:NELUAJ_BUILDER_TEST_BASE_APK = (Resolve-Path '../NeLuaJ+/app/build/outputs/apk/debug/实际文件名.APK').Path
@@ -351,6 +377,12 @@ adb devices
 7. 缓存构建、取消、失败重试；在确认前改一个文件、再确认，结果应只使用确认时显示的那份输入。需要使用最新编辑时取消并重新预检。
 8. 新底包构建含跨 `try` 跳转的脚本并安装运行；旧底包仍能预编译普通 Lua，但拒绝跨 `try` 新字节码。首次安装前验证未知来源授权返回。
 9. 同工程连续构建后打开「构建历史」，核对两条记录、重启后仍可打开详情、安装和分享。替换测试产物后应提示核验失败。另用显式启动标签和 `startup.<底包包名>` 的自选底包验证桌面名称与共存安装。
+
+### 测试临时目录与交接
+
+2026-12-12：当前 `main` 基于 `4b6e77e`，含未提交和未跟踪改动，保留版本目录、wrapper 与 `RuntimeAssets.kt`。19:22 Debug 已验证两种打包模式，但早于随后对 `Decompiler.runCommand` 和 `Builder.writeApk` 的修改。现在两处均通过 `finally` 关闭对应 `ApkModule`，避免持有 APK 句柄。使用同级本体 19:54 Standard 的 JVM 测试 103 项通过、零跳过；日志 `D:/NeLuaJ-Test/nav-3861e6f2/builder-2.log`。验证最新 Android 行为时先重建 Builder，旧 APK 不代表当前工作区。API 26 已暂停。
+
+Gradle 测试按运行生成独立子目录，根目录由 `NELUAJ_TEST_TEMP` 指定，缺省为模块构建目录内的 `test-scratch`；`cleanTestScratch` 在测试进程结束后清理。可从本体仓库用 `tools/with-test-temp.ps1` 包裹前台命令。仅清理能确认属于本次测试的文件，勿按 `junit*` 名称批量清空共享 Temp。已归档历史文件见本体 `docs/HOME_VALIDATION.md`。
 
 ## 10. 后续修改检查清单
 

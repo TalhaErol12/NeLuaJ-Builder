@@ -78,15 +78,23 @@ internal fun exportBuild(
             try {
                 // Reserve the final name without a replacing rename on emulated storage.
                 writeNew(target, created) { output -> apk.copyTo(output, checkActive) }
-                if (idsig != null) {
+                val signatureState = if (idsig != null) {
                     writeNew(signatureTarget, created) { output -> idsig.copyTo(output, checkActive) }
                     checkCopied(signatureTarget, checkNotNull(idsigDigest), checkActive)
-                } else if (Files.exists(signatureTarget.toPath(), NOFOLLOW_LINKS)) {
-                    throw FileAlreadyExistsException(signatureTarget.absolutePath)
-                }
-                checkCopied(target, apkDigest, checkActive)
+                } else null
+                val apkState = checkCopied(target, apkDigest, checkActive)
 
-                // The history entry is visible only after both finished files matched the verified inputs.
+                fun checkArtifacts() {
+                    checkUnchanged(target, apkState)
+                    if (signatureState != null) {
+                        checkUnchanged(signatureTarget, signatureState)
+                    } else if (Files.exists(signatureTarget.toPath(), NOFOLLOW_LINKS)) {
+                        throw FileAlreadyExistsException(signatureTarget.absolutePath)
+                    }
+                }
+
+                // Hashing a large APK leaves time for the already verified sidecar to change.
+                checkArtifacts()
                 writeNew(recordTarget, created) { output ->
                     Properties().apply {
                         putAll(record)
@@ -97,6 +105,7 @@ internal fun exportBuild(
                     }.store(output, "NeLuaJ+ Builder")
                 }
                 checkActive()
+                checkArtifacts()
                 return ExportedApk(target, apkSize, apkDigest)
             } catch (error: Throwable) {
                 val cleaned = rollbackExport(created, error)
@@ -111,11 +120,15 @@ internal fun exportBuild(
 private fun exportAttributes(file: File) =
     Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
 
-private fun checkCopied(file: File, digest: String, checkActive: () -> Unit) {
+private fun checkCopied(file: File, digest: String, checkActive: () -> Unit): BasicFileAttributes {
     val before = exportAttributes(file)
     if (!before.isRegularFile || sha256(file, checkActive) != digest) {
         throw IOException("Exported file changed during copying: ${file.name}")
     }
+    return before
+}
+
+private fun checkUnchanged(file: File, before: BasicFileAttributes) {
     val after = exportAttributes(file)
     if (!after.isRegularFile || before.fileKey() != after.fileKey() || before.size() != after.size() ||
         before.lastModifiedTime() != after.lastModifiedTime()) {

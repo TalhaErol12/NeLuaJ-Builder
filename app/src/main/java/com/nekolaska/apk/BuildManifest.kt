@@ -3,6 +3,7 @@ package com.nekolaska.apk
 import com.nekolaska.data.PLATFORM_PERMISSION_PREFIX
 import com.nekolaska.data.manifestPermissionName
 import com.reandroid.app.AndroidManifest
+import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
 import com.reandroid.arsc.chunk.xml.ResXmlElement
 import com.reandroid.arsc.coder.XmlSanitizer
 import com.reandroid.arsc.value.ValueType
@@ -281,6 +282,22 @@ private fun String.authorityPackageStart(packageName: String): Int {
         else -> return -1
     }
     return indexOf(authority) + offset
+}
+
+// Read the same immutable manifest that Builder will patch. An absent uses-sdk may
+// inherit the archive parser's result, but conflicting or nonnumeric declarations
+// cannot establish a safe minimum for the exported project.
+internal fun frozenBaseMinSdk(manifest: AndroidManifestBlock, archiveMinSdk: Int?): Int? {
+    val root = manifest.documentElement?.takeIf { it.name == "manifest" && it.uri.isNullOrEmpty() }
+        ?: return null
+    var minimum = archiveMinSdk?.takeIf { it > 0 }
+    for (sdk in root.childElements().filter { it.name == "uses-sdk" }) {
+        if (!sdk.hasAttribute(AndroidManifest.ID_minSdkVersion)) continue
+        val declared = sdk.integerAttribute(AndroidManifest.ID_minSdkVersion) ?: return null
+        if (declared < 1 || minimum != null && minimum != declared) return null
+        minimum = declared
+    }
+    return minimum
 }
 
 internal fun verifyBuiltManifest(apk: File, expected: ManifestExpectation) {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="base_choice_scope">此選項適用於所有專案。請選擇已安裝的單一 APK。</string>
+    <string name="base_choice_ide">NeLuaJ+ 本體（預設）</string>
+    <string name="base_choice_standard">Standard（實驗）</string>
+    <string name="base_choice_custom">自訂套件名稱</string>
+    <string name="base_choice_package">套件名稱</string>
+    <string name="base_choice_reset">留空並確認即可恢復本體。</string>
+    <string name="base_choice_summary">%1$s · 最低 API %2$d</string>
+    <string name="base_choice_installed">%1$s · 已安裝 · 最低 API %2$d</string>
+    <string name="base_choice_missing">尚未安裝或找不到 %1$s。請安裝單一 APK 或選擇其他執行環境。</string>
+</resources>

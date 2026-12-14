@@ -151,8 +151,11 @@ public class Builder extends CommandExecutor<BuildOptions> {
             applyExtractNativeLibs(apkModule, options.getExtractNativeLibs());
         }
         logMessage("Writing apk...");
-        apkModule.writeApk(options.outputFile, null);
-        apkModule.close();
+        try {
+            apkModule.writeApk(options.outputFile, null);
+        } finally {
+            apkModule.close();
+        }
         logMessage("Saved to: " + options.outputFile);
     }
     private SmaliCompiler getSmaliCompiler() {

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_mode_title">Lua output</string>
+    <string name="lua_mode_as_is">Keep as is</string>
+    <string name="lua_mode_debug">Debug bytecode</string>
+    <string name="lua_mode_stripped">Stripped bytecode</string>
+    <string name="lua_hint_as_is">Check compatibility and copy .lua and .luac files byte for byte.</string>
+    <string name="lua_hint_debug">Compile .lua files with project-relative paths and line numbers. Missing line numbers cannot be restored. Copy .luac files unchanged.</string>
+    <string name="lua_hint_stripped">Compile .lua files without source names or line numbers. Constants can remain. Copy .luac files unchanged.</string>
+    <string name="lua_mode_review">Lua · %1$s</string>
+    <string name="lua_mode_check">Checking Lua compatibility · %1$s</string>
+</resources>

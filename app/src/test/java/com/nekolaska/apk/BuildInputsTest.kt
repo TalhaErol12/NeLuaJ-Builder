@@ -1,6 +1,7 @@
 package com.nekolaska.apk
 
 import com.nekolaska.data.InitConfigContract
+import com.nekolaska.data.LuaCompileMode
 import com.nekolaska.ktx.io.InitConfigLock
 import com.nekolaska.utils.CompileUtil
 import com.reandroid.app.AndroidManifest
@@ -22,6 +23,34 @@ import java.util.zip.ZipOutputStream
 class BuildInputsTest {
     @get:Rule
     val temp = TemporaryFolder()
+
+    @Test
+    fun runtimeAssetIsOptionalAndCannotSilentlyOverwriteAProjectEntry() {
+        val project = temp.newFolder("assets")
+        val list = project.resolve("PublicSuffixDatabase.list")
+        fun base(name: String, entry: String) = temp.newFile(name).apply {
+            ZipOutputStream(outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("assets/$entry"))
+                zip.write(byteArrayOf(1, 2, 3))
+            }
+        }
+        val other = base("other.apk", "nested/${list.name}")
+        val runtime = base("runtime.apk", list.name)
+        RuntimeAssets.restore(other, project)
+        assertTrue(project.listFiles()!!.isEmpty())
+        RuntimeAssets.checkProject(runtime, project)
+        assertFalse(list.exists())
+        RuntimeAssets.restore(runtime, project)
+        assertArrayEquals(byteArrayOf(1, 2, 3), list.readBytes())
+        RuntimeAssets.checkProject(runtime, project)
+        list.writeBytes(byteArrayOf(1, 2, 4))
+        RuntimeAssets.checkProject(other, project)
+        assertThrows(IOException::class.java) { RuntimeAssets.checkProject(runtime, project) }
+        assertThrows(IOException::class.java) { RuntimeAssets.restore(runtime, project) }
+        assertArrayEquals(byteArrayOf(1, 2, 4), list.readBytes())
+        assertTrue(list.delete() && list.mkdir())
+        assertThrows(IOException::class.java) { RuntimeAssets.checkProject(runtime, project) }
+    }
 
     @Test
     fun freezesMetadataAssetsAndLuaWithoutTouchingTheOriginal() {
@@ -124,13 +153,13 @@ class BuildInputsTest {
     }
 
     @Test
-    fun returnedInitTableRequiresItsOwnCapabilityInBothModes() {
+    fun returnedInitTableRequiresItsOwnCapabilityInAllModes() {
         val project = temp.newFolder("frozen")
         val source = "\uFEFF-- project config\nlocal value = 1\nreturn { package_name = 'com.example.app' }\n"
         project.resolve("init.lua").writeText(source)
-        val compiled = File(temp.root, "compiled")
-        for (output in listOf(null, compiled)) {
-            val prepared = FrozenProject(project, keepIcon = true, compiledLua = output)
+        for (mode in LuaCompileMode.entries) {
+            val output = temp.newFolder().takeUnless { mode == LuaCompileMode.AS_IS }
+            val prepared = FrozenProject(project, keepIcon = true, compiledLua = output, luaMode = mode)
             val error = assertThrows(IOException::class.java) {
                 prepared.prepareInitConfig("Demo", 1, requireInitAssignments = true)
             }
@@ -223,9 +252,10 @@ class BuildInputsTest {
         val source = "while true do try break finally local done = true end end\n"
         val script = project.resolve("main.lua").apply { writeText(source) }
         project.resolve("init.lua").writeText("package_name = 'com.example.app'\nhook = make_hook(function() $source end)\n")
-        val compiled = File(temp.root, "compiled")
-        for (output in listOf(null, compiled)) {
-            val prepared = FrozenProject(project, keepIcon = true, compiledLua = output)
+        for (mode in LuaCompileMode.entries) {
+            val compiled = temp.newFolder()
+            val output = compiled.takeUnless { mode == LuaCompileMode.AS_IS }
+            val prepared = FrozenProject(project, keepIcon = true, compiledLua = output, luaMode = mode)
             val initError = assertThrows(IOException::class.java) { prepared.prepareInitConfig("Demo", 0) }
             assertTrue(initError.message.orEmpty().contains("init.lua: break or continue"))
             assertFalse(compiled.resolve("init.lua").exists())
@@ -235,13 +265,13 @@ class BuildInputsTest {
             assertTrue(error.message.orEmpty().contains("try-loop transfer ABI 1"))
             assertFalse(compiled.resolve("main.lua").exists())
             prepared.prepareLua(1) {}
+            if (output != null) assertEquals(0x1b, compiled.resolve("main.lua").inputStream().use { it.read() })
         }
         assertEquals(source, script.readText())
-        assertEquals(0x1b, compiled.resolve("main.lua").inputStream().use { it.read() })
     }
 
     @Test
-    fun checksExistingLuacForAbiAndPreservesItInBothModes() {
+    fun checksExistingLuacForAbiAndPreservesItInAllModes() {
         val project = temp.newFolder("frozen")
         val nested = project.resolve("nested").apply { mkdir() }
         val script = nested.resolve("module.LUAC").apply {
@@ -249,9 +279,10 @@ class BuildInputsTest {
             CompileUtil.dump(this, baseTryLoopTransferAbi = 1)
         }
         val expected = script.readBytes()
-        val compiled = File(temp.root, "compiled")
-        for (output in listOf(null, compiled)) {
-            val prepared = FrozenProject(project, keepIcon = true, compiledLua = output)
+        for (mode in LuaCompileMode.entries) {
+            val compiled = temp.newFolder()
+            val output = compiled.takeUnless { mode == LuaCompileMode.AS_IS }
+            val prepared = FrozenProject(project, keepIcon = true, compiledLua = output, luaMode = mode)
             val incompatible = assertThrows(IOException::class.java) { prepared.prepareLua(0) {} }
             assertTrue(incompatible.message.orEmpty().contains("nested/module.LUAC: break or continue"))
             prepared.prepareLua(1) {}

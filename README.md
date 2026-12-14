@@ -11,6 +11,8 @@
 
 ---
 
+[1.3.4 · Changelog / 更新日志](./CHANGELOG.md) · [Maintenance / 维护说明](./docs/BuilderMaintenance.md)
+
 ## English
 
 ### About
@@ -26,6 +28,20 @@ NeLuaJ+ Builder is a companion tool for the [NeLuaJ+](https://github.com/znzsoff
 - 🧹 **Class Removal** — Decompile to Smali and selectively remove Java classes
 - 🎨 **Material Design 3** — Dynamic Colors, MD3 Expressive grouped card layout
 - 🌐 **Bilingual UI** — English and Chinese
+
+In **Build options → Base runtime**, choose the installed IDE (default), Standard (experimental), or a custom single APK by package name. The choice applies to all projects. If the project's `min_sdk` is lower than the base requires, review stops before packaging. Choose a compatible base or update `init.lua` explicitly.
+
+### Choosing the output
+
+| Lua output | What goes into the APK |
+|---|---|
+| Keep as is | Original file bytes |
+| Debug bytecode | Compiled `.lua` with available line numbers and project-relative source paths |
+| Stripped bytecode | Compiled `.lua` without debug names or line numbers. Constants can still be read. |
+
+Builder checks existing `.luac` files and copies them unchanged. Bytecode does not encrypt secrets. Review the chosen base and Lua mode before building. Build history distinguishes project paths and flags legacy entries matched by package name alone.
+
+The default IDE base includes Sora, Agent and MCP classes. To omit those implementations, install Standard Runtime 76 on the build device and select it as the base. Both bases require `min_sdk` 26 or higher. A missing value defaults to 21. Users of the exported APK do not need Builder or the base installed.
 
 ### How It Works
 
@@ -48,18 +64,21 @@ NeLuaJ+ (IDE)          NeLuaJ+ Builder
 ### Requirements
 
 - Android 8.0+ (API 26)
-- [NeLuaJ+](https://github.com/znzsofficial/NeLuaJ) installed as the base app
+- An installed compatible base APK, such as [NeLuaJ+](https://github.com/znzsofficial/NeLuaJ) or Standard Runtime
 - Storage permission for reading projects from `/sdcard/LuaJ/Projects/`
 
 ### Building from Source
 
+Use JDK 21 with a Java 17 toolchain and install Android SDK Platform 37.2 (`platforms;android-37.2`).
+
 ```bash
 git clone https://github.com/znzsofficial/NeLuaJ-Builder.git
 cd NeLuaJ-Builder
-./gradlew assembleRelease
+chmod +x gradlew
+./gradlew :app:assembleRelease
 ```
 
-Output APK: `app/build/outputs/apk/release/`
+The unsigned APK is in `app/build/outputs/apk/release/`. Sign it with your own release key before installing.
 
 ### Project Structure
 
@@ -90,10 +109,6 @@ Licensed under the Apache License, Version 2.0
 
 See [LICENSE](LICENSE) for the full text.
 
-### Archive Notice
-
-> **This project is no longer actively maintained.** Feel free to fork and continue development. Issues and PRs are welcome but may not receive timely responses.
-
 ---
 
 ## 简体中文
@@ -111,6 +126,20 @@ NeLuaJ+ Builder 是 [NeLuaJ+](https://github.com/znzsofficial/NeLuaJ) Lua IDE �
 - 🧹 **类移除** — 反编译为 Smali 并选择性移除 Java 类
 - 🎨 **Material Design 3** — 动态取色、MD3 Expressive 分组卡片布局
 - 🌐 **双语界面** — 支持中文和英文
+
+「打包选项 → 底包」可以选择已安装的本体（默认）、Standard（试验）或自定义单 APK 包名。选择对所有工程生效。工程 `min_sdk` 低于底包要求时预检会停止，请换兼容底包或自行调整 `init.lua`。未声明时默认为 21，当前本体和 Standard 均要求 26。
+
+### 选择 Lua 输出
+
+| 模式 | APK 中的内容 |
+|---|---|
+| 原样保留 | 逐字节复制原文件 |
+| 调试字节码 | 编译 `.lua`，保留可用行号和工程相对路径 |
+| 精简字节码 | 编译 `.lua`，去掉调试源码名和行号，常量仍可能保留 |
+
+已有 `.luac` 通过检查后原样复制。字节码无法保护密钥。构建前可在复核页查看底包和 Lua 模式，构建历史按工程路径区分，仅靠包名匹配的旧记录会单独提示。
+
+默认本体底包带有 Sora、Agent 和 MCP 类。需要排除这些实现时，在打包设备上安装 Standard Runtime 76 并选为底包。导出的应用无需另装底包或 Builder。
 
 ### 工作流程
 
@@ -133,18 +162,21 @@ NeLuaJ+ (编辑器)        NeLuaJ+ Builder (打包器)
 ### 使用要求
 
 - Android 8.0+（API 26）
-- 已安装 [NeLuaJ+](https://github.com/znzsofficial/NeLuaJ) 作为基础应用
+- 已安装兼容底包，例如 [NeLuaJ+](https://github.com/znzsofficial/NeLuaJ) 或 Standard Runtime
 - 存储权限（用于读取 `/sdcard/LuaJ/Projects/` 中的项目）
 
 ### 从源码构建
 
+使用 JDK 21 和 Java 17 工具链，安装 Android SDK Platform 37.2（`platforms;android-37.2`）。
+
 ```bash
 git clone https://github.com/znzsofficial/NeLuaJ-Builder.git
 cd NeLuaJ-Builder
-./gradlew assembleRelease
+chmod +x gradlew
+./gradlew :app:assembleRelease
 ```
 
-输出 APK 位于：`app/build/outputs/apk/release/`
+未签名 APK 位于 `app/build/outputs/apk/release/`。安装前请使用自己的发布密钥签名。
 
 ### 维护文档
 
@@ -159,7 +191,3 @@ Copyright 2024 znzsofficial
 ```
 
 完整协议见 [LICENSE](LICENSE)。
-
-### 归档声明
-
-> **本项目已不再积极维护。** 欢迎 Fork 并继续开发。Issue 和 PR 仍然欢迎提交，但可能无法及时回复。

@@ -31,7 +31,9 @@ internal data class BuildHistoryEntry(
     val target: ApkHandoffTarget,
     val modifiedAt: Long,
     val base: ApkIdentity,
-    val schemes: List<String>
+    val schemes: List<String>,
+    val projectPath: String?,
+    val packageChanged: Boolean
 )
 
 internal class ApkHandoffCacheFull : IOException("The verified APK cache is full")
@@ -85,8 +87,11 @@ private fun readHistoryEntry(
     if (record.getProperty("output.apk") != apkName) return null
     val app = record.identity("app") ?: return null
     val owner = record.getProperty("project.path")
-    // Old exports predate project ownership. Match only their saved application package.
-    if (owner?.let { it != projectPath } ?: (app.packageName != savedPackage)) return null
+    // Only an absent path permits a legacy package match. A renamed package can
+    // still have history at this path, as can a different project reusing it.
+    if (owner == null) {
+        if (app.packageName != savedPackage) return null
+    } else if (owner != projectPath) return null
     val base = record.identity("base") ?: return null
     if (record.getProperty("output.apk.bytes")?.let { it.toLongOrNull() != attrs.size() } == true) return null
 
@@ -97,7 +102,10 @@ private fun readHistoryEntry(
         return null
     }
     val target = ApkHandoffTarget(apkName, attrs.size(), app, fingerprint, hash)
-    return BuildHistoryEntry(target, attrs.lastModifiedTime().toMillis(), base, schemes)
+    return BuildHistoryEntry(
+        target, attrs.lastModifiedTime().toMillis(), base, schemes, owner,
+        packageChanged = savedPackage != null && savedPackage != app.packageName
+    )
 }
 
 private fun readRecord(path: Path, checkActive: () -> Unit): Properties {

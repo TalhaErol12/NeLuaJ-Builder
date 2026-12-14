@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_mode_title">Lua の出力</string>
+    <string name="lua_mode_as_is">そのまま保持</string>
+    <string name="lua_mode_debug">デバッグ用バイトコード</string>
+    <string name="lua_mode_stripped">軽量バイトコード</string>
+    <string name="lua_hint_as_is">互換性を確認し、.lua と .luac をそのままコピーします。</string>
+    <string name="lua_hint_debug">.lua をコンパイルし、プロジェクト内の相対パスと行番号を保持します。失われた行番号は復元できません。拡張子が .luac のファイルはそのままコピーします。</string>
+    <string name="lua_hint_stripped">.lua をコンパイルし、ソース名と行番号を削除します。定数は残る場合があります。拡張子が .luac のファイルはそのままコピーします。</string>
+    <string name="lua_mode_review">Lua · %1$s</string>
+    <string name="lua_mode_check">Lua の互換性を確認中 · %1$s</string>
+</resources>

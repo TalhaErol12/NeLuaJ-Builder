@@ -113,7 +113,7 @@ class BuildHistoryFragment : ProviderFragment() {
         if (!views.historyList.isVisible && !views.historyStatus.isVisible) loading.showIfSlow()
         views.historyRetry.isEnabled = false
         loadJob = viewLifecycleOwner.lifecycleScope.launch {
-            val entries = try {
+            val (projectPath, entries) = try {
                 withContext(Dispatchers.IO) {
                     val storage = Environment.getExternalStorageDirectory()
                     val folder = resolveSelectedProject(project.file, storage)
@@ -122,7 +122,8 @@ class BuildHistoryFragment : ProviderFragment() {
                         InitConfigContract.literalIdentity(source).second
                     }.getOrNull()
                     val job = currentCoroutineContext()
-                    readBuildHistory(storage, historyProjectPath(folder, storage), savedPackage) { job.ensureActive() }
+                    val path = historyProjectPath(folder, storage)
+                    path to readBuildHistory(storage, path, savedPackage) { job.ensureActive() }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -139,6 +140,7 @@ class BuildHistoryFragment : ProviderFragment() {
             }
             val replacedPlaceholder = loading.isVisible
             loading.clear()
+            views.projectName.text = projectPath
             if (entries != lastEntries) {
                 lastEntries = entries
                 renderHistory(views, adapter, entries)
@@ -166,6 +168,12 @@ class BuildHistoryFragment : ProviderFragment() {
         val receipt = ItemBuildHistoryReceiptBinding.inflate(layoutInflater)
         val file = Environment.getExternalStorageDirectory().resolve("LuaJ/Builds").resolve(target.apkName)
         receipt.bindReceipt(target, file, entry.base, entry.schemes, entry.modifiedAt, animateVerification = true)
+        val ownership = when {
+            entry.projectPath == null -> getString(R.string.history_legacy_hint)
+            entry.packageChanged -> getString(R.string.history_package_changed_hint, entry.projectPath)
+            else -> getString(R.string.history_project_hint, entry.projectPath)
+        }
+        receipt.historyHandoffHint.text = listOf(ownership, getString(R.string.history_handoff_check_hint)).joinToString("\n")
         receipt.historyHandoffHint.isVisible = true
         receipt.shareApk.isVisible = true
         val content = ScrollView(context).apply {
@@ -287,6 +295,13 @@ private class HistoryAdapter(private val open: (BuildHistoryEntry) -> Unit) :
         holder.binding.buildTime.text = context.getString(
             R.string.history_row_meta, context.historyTime(entry.modifiedAt), entry.target.apkSize
         )
+        val note = when {
+            entry.projectPath == null -> context.getString(R.string.history_legacy_match)
+            entry.packageChanged -> context.getString(R.string.history_package_changed)
+            else -> null
+        }
+        holder.binding.buildOwnership.text = note
+        holder.binding.buildOwnership.isVisible = note != null
         holder.itemView.setOnClickListener { open(entry) }
     }
 }

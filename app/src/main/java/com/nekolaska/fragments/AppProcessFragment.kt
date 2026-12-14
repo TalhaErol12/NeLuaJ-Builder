@@ -1,7 +1,6 @@
 package com.nekolaska.fragments
 
 import android.content.SharedPreferences
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -13,11 +12,14 @@ import com.nekolaska.Builder.R
 import com.nekolaska.Builder.databinding.FragmentProcessBinding
 import com.nekolaska.MainActivity
 import com.nekolaska.apk.MySigner
-import com.nekolaska.apk.identity
 import com.nekolaska.apk.signingSchemeProblem
 import com.nekolaska.base.ProviderFragment
 import com.nekolaska.data.BuildOptions
+import com.nekolaska.data.LuaCompileMode
 import com.nekolaska.data.ProjectItem
+import com.nekolaska.dialog.BaseRuntimeDialog
+import com.nekolaska.dialog.baseRuntimePreview
+import com.nekolaska.dialog.selectedBasePackage
 import com.nekolaska.ktx.view.applyFixedFooterInsets
 import com.nekolaska.ktx.view.finishPanelMotion
 import com.nekolaska.ktx.view.onClick
@@ -64,9 +66,6 @@ class AppProcessFragment : ProviderFragment() {
     private var signingSummaryJob: Job? = null
     private var baseSummaryJob: Job? = null
     private var shownBasePackage: String? = null
-    private val basePreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == null || key == "baseApkPackage") updateBaseLabel()
-    }
     private val signingPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         val views = _binding ?: return@OnSharedPreferenceChangeListener
         signingSummaryJob?.cancel()
@@ -101,24 +100,33 @@ class AppProcessFragment : ProviderFragment() {
         activity?.setTitle(R.string.title_build_options)
         openingReview = false
         updateSchemesLabel()
-        "config".forPreference()?.registerOnSharedPreferenceChangeListener(basePreferenceListener)
         updateBaseLabel()
         updateSigningLabel()
     }
 
     override fun onPause() {
-        "config".forPreference()?.unregisterOnSharedPreferenceChangeListener(basePreferenceListener)
         signingSummaryJob?.cancel()
         baseSummaryJob?.cancel()
         binding.signingIdentityLoading.root.clear()
         super.onPause()
     }
 
-    @Suppress("DEPRECATION")
+    internal fun showBaseSettings(host: MainActivity) {
+        val args = requireArguments()
+        val minSdk = args.getInt(ARG_MIN_SDK).takeIf { args.containsKey(ARG_MIN_SDK) }
+        val targetSdk = args.getInt(ARG_TARGET_SDK).takeIf { args.containsKey(ARG_TARGET_SDK) }
+        BaseRuntimeDialog(host).show(minSdk, targetSdk) {
+            // Installing or updating a base does not change its package preference.
+            if (isResumed) updateBaseLabel()
+        }
+    }
+
     private fun updateBaseLabel() {
         val views = _binding ?: return
         val context = requireContext().applicationContext
-        val manager = context.packageManager
+        val args = requireArguments()
+        val minSdk = args.getInt(ARG_MIN_SDK).takeIf { args.containsKey(ARG_MIN_SDK) }
+        val targetSdk = args.getInt(ARG_TARGET_SDK).takeIf { args.containsKey(ARG_TARGET_SDK) }
         val name = context.selectedBasePackage()
         baseSummaryJob?.cancel()
         if (shownBasePackage != name) {
@@ -127,23 +135,7 @@ class AppProcessFragment : ProviderFragment() {
         }
         baseSummaryJob = viewLifecycleOwner.lifecycleScope.launch {
             val label = withContext(Dispatchers.IO) {
-                try {
-                    val info = manager.getPackageInfo(name, 0)
-                    val app = info.applicationInfo
-                    if (!info.splitNames.isNullOrEmpty() || !app?.splitSourceDirs.isNullOrEmpty()) {
-                        context.getString(R.string.build_error_base_split, name)
-                    } else {
-                        val identity = info.identity()
-                        val build = context.getString(R.string.workflow_project_identity, name,
-                            identity.versionName ?: context.getString(R.string.build_no_version_name), identity.versionCode)
-                        val appName = app?.let { manager.getApplicationLabel(it).toString() }
-                        listOfNotNull(appName?.takeIf { it != name && it.isNotBlank() }, build).joinToString("\n")
-                    }
-                } catch (_: PackageManager.NameNotFoundException) {
-                    context.getString(R.string.build_error_base_missing, name)
-                } catch (_: SecurityException) {
-                    context.getString(R.string.build_error_base_source, name)
-                }
+                context.baseRuntimePreview(name, minSdk, targetSdk)
             }
             views.baseRuntimeInfo.text = label
         }
@@ -198,6 +190,7 @@ class AppProcessFragment : ProviderFragment() {
             advancedExpanded = !advancedExpanded
             renderAdvancedOptions(animate = true)
         }
+        binding.luaChoices.setOnCheckedChangeListener { _, _ -> renderLuaHint() }
         binding.deDexSwitch.setOnCheckedChangeListener { _, checked ->
             if (isResumed) binding.optionSections.beginBuildDisclosure(binding.deDexOptionsContainer)
             binding.deDexOptionsContainer.isVisible = checked
@@ -219,6 +212,7 @@ class AppProcessFragment : ProviderFragment() {
 
     override fun onViewStateRestored(savedInstanceState: Bundle?) {
         super.onViewStateRestored(savedInstanceState)
+        renderLuaHint()
         renderSchemes()
         renderAdvancedOptions()
         updateSchemesLabel()
@@ -252,9 +246,24 @@ class AppProcessFragment : ProviderFragment() {
         binding.startButton.isEnabled = !openingReview && problem == null
     }
 
+    private fun selectedLuaMode() = when (binding.luaChoices.checkedRadioButtonId) {
+        R.id.lua_as_is -> LuaCompileMode.AS_IS
+        R.id.lua_debug -> LuaCompileMode.DEBUG
+        else -> LuaCompileMode.STRIPPED
+    }
+
+    private fun renderLuaHint() {
+        val hint = when (selectedLuaMode()) {
+            LuaCompileMode.AS_IS -> R.string.lua_hint_as_is
+            LuaCompileMode.DEBUG -> R.string.lua_hint_debug
+            LuaCompileMode.STRIPPED -> R.string.lua_hint_stripped
+        }
+        binding.luaHint.setText(hint)
+    }
+
     private fun readOptions() = with(binding) {
         BuildOptions(
-            compileLua = compileSwitch.isChecked,
+            luaMode = selectedLuaMode(),
             deDex = deDexSwitch.isChecked,
             skipSmaliComment = skipSmaliCommentSwitch.isChecked,
             skipDexDebug = skipDexDebugSwitch.isChecked,

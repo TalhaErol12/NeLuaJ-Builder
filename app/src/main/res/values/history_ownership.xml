@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="history_legacy_match">Legacy record · Package name only</string>
+    <string name="history_package_changed">Same folder · Different package name</string>
+    <string name="history_legacy_hint">This record has no project path. Another project may use the same package name.</string>
+    <string name="history_package_changed_hint">This build used %1$s with a different package name. The package name may have changed or another project may have used this folder.</string>
+    <string name="history_project_hint">This build used %1$s. If another project used this folder, the build may belong to that project.</string>
+</resources>

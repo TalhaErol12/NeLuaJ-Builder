@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="base_choice_scope">すべてのプロジェクトに適用されます。インストール済みの単一 APK を選んでください。</string>
+    <string name="base_choice_ide">NeLuaJ+ 本体（既定）</string>
+    <string name="base_choice_standard">Standard（試験版）</string>
+    <string name="base_choice_custom">カスタムパッケージ</string>
+    <string name="base_choice_package">パッケージ名</string>
+    <string name="base_choice_reset">空欄で確定すると本体に戻ります。</string>
+    <string name="base_choice_summary">%1$s · 最小 API %2$d</string>
+    <string name="base_choice_installed">%1$s · インストール済み · 最小 API %2$d</string>
+    <string name="base_choice_missing">%1$s は未インストールか、検出できません。単一 APK をインストールするか、別のランタイムを選んでください。</string>
+</resources>

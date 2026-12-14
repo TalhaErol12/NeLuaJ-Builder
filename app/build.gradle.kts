@@ -2,6 +2,7 @@ import java.security.MessageDigest
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.HexFormat
+import java.util.UUID
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -11,14 +12,16 @@ plugins {
 
 android {
     namespace = "com.nekolaska.Builder"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.nekolaska.Builder"
         minSdk = 26
         targetSdk = 37
-        versionCode = 14
-        versionName = "1.3.3"
+        versionCode = 15
+        versionName = "1.3.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
@@ -56,8 +59,20 @@ android {
     }
 }
 
+// Clean only this invocation's private directories, after the worker has released APK handles.
+val scratchRoot = providers.environmentVariable("NELUAJ_TEST_TEMP").orNull
+    ?.takeIf { it.isNotBlank() }?.let { file(it) } ?: layout.buildDirectory.dir("test-scratch").get().asFile
+val scratchRun = scratchRoot.resolve("neluaj-builder-${UUID.randomUUID()}")
+val cleanTestScratch = tasks.register<Delete>("cleanTestScratch") { delete(scratchRun) }
+
 // The legacy Luaj++ JAR omits StackMapTable entries. ART accepts it; local unit tests do not.
 tasks.withType<Test>().configureEach {
+    val scratch = scratchRun.resolve(name)
+    doFirst {
+        check(scratch.mkdirs() || scratch.isDirectory) { "Cannot create $scratch" }
+        (this as Test).systemProperty("java.io.tmpdir", scratch.absolutePath)
+    }
+    finalizedBy(cleanTestScratch)
     jvmArgs("-noverify")
 }
 

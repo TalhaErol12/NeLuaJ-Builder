@@ -1,9 +1,11 @@
 package com.nekolaska.utils
 
 import com.nekolaska.data.InitConfigIssue
+import com.nekolaska.data.LuaCompileMode
 import com.nekolaska.ktx.io.replaceWith
 import org.luaj.Lua
 import org.luaj.LuaError
+import org.luaj.LuaString
 import org.luaj.Prototype
 import org.luaj.compiler.DumpState
 import org.luaj.lib.jse.JsePlatform
@@ -75,8 +77,23 @@ object CompileUtil {
         return prototype.e.any(::usesTryLoopTransfer)
     }
 
-    internal fun dumpTo(prototype: Prototype, output: File) {
-        output.outputStream().buffered().use { DumpState.dump(prototype, it, true) }
+    internal fun dumpTo(prototype: Prototype, output: File, mode: LuaCompileMode, relativeName: String) {
+        require(mode != LuaCompileMode.AS_IS)
+        if (mode == LuaCompileMode.DEBUG) {
+            // A binary chunk named .lua can supply its own source paths, even in nested functions.
+            prepareDebugInfo(prototype, LuaString.valueOf("@$relativeName"))
+        }
+        output.outputStream().buffered().use { DumpState.dump(prototype, it, mode == LuaCompileMode.STRIPPED) }
+    }
+
+    private fun prepareDebugInfo(prototype: Prototype, source: LuaString) {
+        // Luaj++ stores source in i and upvalues in h. DumpState requires non-null names
+        // even when the input was stripped. Leave the original (possibly empty) line table alone.
+        prototype.i = source
+        for (upvalue in prototype.h) {
+            if (upvalue.a == null) upvalue.a = LuaString.valueOf("")
+        }
+        for (child in prototype.e) prepareDebugInfo(child, source)
     }
 
     /**
@@ -84,11 +101,11 @@ object CompileUtil {
      * 使用临时文件写入，成功后再替换原文件，避免编译失败时丢失源文件。
      */
     fun dump(input: File, baseTryLoopTransferAbi: Int = 0) {
-        val prototype = loadScript(input, input.absolutePath, stripBom = true)
+        val prototype = loadScript(input, input.name, stripBom = true)
         checkCompatibility(prototype, input.name, baseTryLoopTransferAbi)
         val tempFile = File.createTempFile("lua-", ".tmp", input.parentFile)
         try {
-            dumpTo(prototype, tempFile)
+            dumpTo(prototype, tempFile, LuaCompileMode.STRIPPED, input.name)
             input.replaceWith(tempFile)
         } finally {
             tempFile.delete()

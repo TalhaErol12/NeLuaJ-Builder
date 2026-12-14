@@ -40,7 +40,7 @@ class BuildVerificationTest {
         val builds = storage.resolve("LuaJ/Builds")
         val apkName = createApkName("App", app.versionName.orEmpty(), app.packageName, app.versionCode.toInt())
         val preflight = BuildPreflight(
-            FrozenBaseApk(unsigned, ApkIdentity("com.example.base", "1.0", 1), unsigned.path, 0, sha256(unsigned) {}, 0),
+            FrozenBaseApk(unsigned, ApkIdentity("com.example.base", "1.0", 1), unsigned.path, 0, sha256(unsigned) {}, 0, minSdk = 28),
             FrozenProject(temp.newFolder("project"), keepIcon = true, compiledLua = null),
             ProjectInitValues(
                 "App", app.packageName, app.versionName.orEmpty(), app.versionCode.toInt(), false, 29, 28, "", emptyList()
@@ -77,6 +77,9 @@ class BuildVerificationTest {
                 apk.resolveSibling("${apk.name}.build.properties").inputStream().use { load(it) }
             }
             assertEquals(fingerprint, receipt.getProperty("signing.certificate.sha256"))
+            assertEquals("28", receipt.getProperty("base.minSdk"))
+            assertEquals("28", receipt.getProperty("app.minSdk"))
+            assertEquals("29", receipt.getProperty("app.targetSdk"))
             assertEquals("V1,V2,V3,V4", receipt.getProperty("signing.schemes"))
             assertEquals(apk.name, receipt.getProperty("output.apk"))
             assertEquals(idsig.name, receipt.getProperty("output.idsig"))

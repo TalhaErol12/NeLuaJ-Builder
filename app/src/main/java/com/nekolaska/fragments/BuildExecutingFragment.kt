@@ -31,6 +31,7 @@ import com.nekolaska.Builder.databinding.FragmentBuildExecutingBinding
 import com.nekolaska.MainActivity
 import com.nekolaska.apk.ApkHandoffTarget
 import com.nekolaska.apk.ApkIdentity
+import com.nekolaska.apk.BaseSdkException
 import com.nekolaska.apk.BuildPreflight
 import com.nekolaska.apk.BuildStage
 import com.nekolaska.apk.BuildWorkspace
@@ -40,12 +41,15 @@ import com.nekolaska.apk.MissingSigningKeyException
 import com.nekolaska.apk.PreparedBaseChangedException
 import com.nekolaska.apk.SigningIdentityChangedException
 import com.nekolaska.apk.buildConfirmedApk
+import com.nekolaska.apk.labelRes
 import com.nekolaska.apk.prepareBuild
 import com.nekolaska.base.ProviderFragment
 import com.nekolaska.data.BuildOptions
 import com.nekolaska.data.InitConfigException
 import com.nekolaska.data.ProjectItem
 import com.nekolaska.dialog.SelectDialog
+import com.nekolaska.dialog.baseRuntimeSource
+import com.nekolaska.dialog.selectedBasePackage
 import com.nekolaska.ktx.io.LuaConfigParseException
 import com.nekolaska.ktx.view.applyFixedFooterInsets
 import com.nekolaska.ktx.view.finishPanelMotion
@@ -331,12 +335,15 @@ class BuildExecutingFragment : ProviderFragment() {
     )
 
     private fun renderReview(views: FragmentBuildExecutingBinding, prepared: BuildPreflight) {
-        val luaMode = if (prepared.options.compileLua) R.string.build_lua_bytecode else R.string.build_lua_as_is
+        val luaMode = getString(R.string.lua_mode_review, getString(prepared.options.luaMode.labelRes))
         val iconSource = if (prepared.project.icon != null) R.string.build_project_icon else R.string.build_base_icon
         val welcomeSource = if (prepared.project.welcome != null) R.string.build_project_welcome else R.string.build_base_welcome
         views.reviewOutput.text = "LuaJ/Builds/${prepared.apkName}"
-        views.reviewAssets.text = listOf(luaMode, iconSource, welcomeSource).joinToString("\n") { getString(it) }
-        views.reviewBase.text = compactIdentity(prepared.base.identity)
+        views.reviewAssets.text = listOf(luaMode, getString(iconSource), getString(welcomeSource)).joinToString("\n")
+        views.reviewBase.text = listOf(
+            requireContext().baseRuntimeSource(prepared.base.identity.packageName, prepared.base.minSdk),
+            compactIdentity(prepared.base.identity)
+        ).joinToString("\n")
         val certificate = prepared.certificateSha256
         views.reviewSigning.text = getString(
             R.string.build_signing_summary, prepared.options.signingSchemes.joinToString(), certificate.take(8), certificate.takeLast(8)
@@ -764,7 +771,9 @@ private fun Exception.recovery(context: Context, basePackage: String): Recovery 
     val detail = message.orEmpty()
     // Older engine diagnostics are IOExceptions. Recognize their existing messages for UI routing only.
     return when {
-        causes.any { it is PreparedBaseChangedException || it is PackageManager.NameNotFoundException } -> Recovery.BASE
+        causes.any {
+            it is PreparedBaseChangedException || it is BaseSdkException || it is PackageManager.NameNotFoundException
+        } -> Recovery.BASE
         causes.any { it is SigningIdentityChangedException || it is MissingSigningKeyException || it is InvalidSigningKeyException } -> Recovery.SIGNING
         detail == "The current signing key is missing; import a backup or confirm a new key" ||
             detail.endsWith("signing certificate differs from the confirmed certificate") -> Recovery.SIGNING
@@ -806,6 +815,3 @@ private fun isSignificantLog(line: String): Boolean {
 }
 
 private val mainHandler = Handler(Looper.getMainLooper())
-
-internal fun Context.selectedBasePackage(): String = getSharedPreferences("config", Context.MODE_PRIVATE)
-    .getString("baseApkPackage", "github.znzsofficial.neluaj") ?: "github.znzsofficial.neluaj"

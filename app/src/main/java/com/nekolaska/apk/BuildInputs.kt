@@ -8,6 +8,7 @@ import android.os.Environment
 import com.nekolaska.Builder.R
 import com.nekolaska.data.BuildOptions
 import com.nekolaska.data.InitConfigContract
+import com.nekolaska.data.LuaCompileMode
 import com.nekolaska.data.ProjectInitValues
 import com.nekolaska.ktx.io.InitConfigLock
 import com.nekolaska.ktx.io.LuaConfigParser
@@ -39,6 +40,7 @@ internal data class FrozenBaseApk(
     val sourceModified: Long,
     val sha256: String,
     val tryLoopTransferAbi: Int,
+    val minSdk: Int,
     val supportsInitReturnTable: Boolean = false
 )
 
@@ -48,8 +50,13 @@ private class UnsupportedInitBomException : IOException("init.lua: Source with a
 internal class FrozenProject(
     val root: File,
     private val keepIcon: Boolean,
-    private val compiledLua: File?
+    private val compiledLua: File?,
+    private val luaMode: LuaCompileMode = LuaCompileMode.fromLegacy(compiledLua != null)
 ) {
+    init {
+        require((compiledLua != null) == (luaMode != LuaCompileMode.AS_IS))
+    }
+
     private val init = root.resolve("init.lua")
     val icon = root.resolve("icon.png").takeIf(File::isFile)
     val welcome = root.resolve("welcome.lua").takeIf(File::isFile)
@@ -82,7 +89,7 @@ internal class FrozenProject(
         CompileUtil.checkCompatibility(prototype, init.name, baseTryLoopTransferAbi)
         compiledLua?.let {
             Files.createDirectories(it.toPath())
-            CompileUtil.dumpTo(prototype, it.resolve(init.name))
+            CompileUtil.dumpTo(prototype, it.resolve(init.name), luaMode, init.name)
         }
         return document.values
     }
@@ -112,7 +119,7 @@ internal class FrozenProject(
                 CompileUtil.checkCompatibility(prototype, name, baseTryLoopTransferAbi)
                 if (output != null) {
                     Files.createDirectories(checkNotNull(output.parentFile).toPath())
-                    CompileUtil.dumpTo(prototype, output)
+                    CompileUtil.dumpTo(prototype, output, luaMode, name)
                 }
             } catch (error: LuaError) {
                 throw IOException("$name: ${error.message}", error)
@@ -158,14 +165,25 @@ internal data class BuildPreflight(
         setProperty("base.versionName", base.identity.versionName.orEmpty())
         setProperty("base.versionCode", base.identity.versionCode.toString())
         setProperty("base.sha256", base.sha256)
+        setProperty("base.minSdk", base.minSdk.toString())
+        setProperty("app.minSdk", config.minSDK.toString())
+        setProperty("app.targetSdk", config.targetSDK.toString())
         setProperty("app.packageName", appIdentity.packageName)
         setProperty("app.versionName", appIdentity.versionName.orEmpty())
         setProperty("app.versionCode", appIdentity.versionCode.toString())
         setProperty("lua.precompiled", options.compileLua.toString())
+        setProperty("lua.mode", options.luaMode.recordValue)
         setProperty("signing.schemes", verifiedSigningSchemes.joinToString(","))
         setProperty("signing.certificate.sha256", certificateSha256)
     }
 }
+
+internal val LuaCompileMode.labelRes: Int
+    get() = when (this) {
+        LuaCompileMode.AS_IS -> R.string.lua_mode_as_is
+        LuaCompileMode.DEBUG -> R.string.lua_mode_debug
+        LuaCompileMode.STRIPPED -> R.string.lua_mode_stripped
+    }
 
 internal fun prepareBuild(
     context: Context,
@@ -182,12 +200,12 @@ internal fun prepareBuild(
     val source = resolveSelectedProject(projectDir, storage)
     val projectPath = historyProjectPath(source, storage)
     snapshotProject(source, projectRoot, checkActive)
+    RuntimeAssets.checkProject(base.file, projectRoot)
     val compiled = workspace.resolve("compiled-lua").takeIf { options.compileLua }
-    val project = FrozenProject(projectRoot, options.keepIcon, compiled)
+    val project = FrozenProject(projectRoot, options.keepIcon, compiled, options.luaMode)
     checkActive()
     if (!project.hasLaunchScript) throw IOException(context.getString(R.string.build_error_main_lua_missing))
-    val luaCheckMessage = if (options.compileLua) R.string.build_check_lua else R.string.build_check_lua_as_is
-    log(context.getString(luaCheckMessage))
+    log(context.getString(R.string.lua_mode_check, context.getString(options.luaMode.labelRes)))
     val config = try {
         project.prepareInitConfig(
             source.name, base.tryLoopTransferAbi, requireInitAssignments = !base.supportsInitReturnTable
@@ -201,11 +219,37 @@ internal fun prepareBuild(
         val location = context.getString(R.string.config_open_in_ide, source.resolve("init.lua").absolutePath)
         throw IOException("$message\n\n$location", error)
     }
+    baseSdkProblem(context, base.identity.packageName, base.minSdk, config.minSDK, config.targetSDK)
+        ?.let { throw BaseSdkException(it) }
     signingSchemeProblem(context, options, config.minSDK, config.targetSDK)?.let { throw IOException(it) }
     val apkName = createApkName(config.appName, config.versionName, config.packageName, config.versionCode)
     project.prepareLua(base.tryLoopTransferAbi, checkActive)
     checkActive()
     return BuildPreflight(base, project, config, options, MySigner(context).certificateSha256(), apkName, projectPath)
+}
+
+internal class BaseSdkException(message: String) : IOException(message)
+
+internal enum class BaseSdkChange { MINIMUM, BOTH }
+
+// InitConfigContract has already checked positivity and target_sdk >= min_sdk.
+// Never raise either value silently or substitute the SDK of the Builder/device.
+internal fun requiredSdkChange(baseMinSdk: Int, minSdk: Int, targetSdk: Int): BaseSdkChange? = when {
+    minSdk >= baseMinSdk -> null
+    targetSdk < baseMinSdk -> BaseSdkChange.BOTH
+    else -> BaseSdkChange.MINIMUM
+}
+
+internal fun baseSdkProblem(
+    context: Context, packageName: String, baseMinSdk: Int, minSdk: Int, targetSdk: Int
+): String? {
+    if (baseMinSdk < 1) return context.getString(R.string.build_error_base_sdk_unknown, packageName)
+    val message = when (requiredSdkChange(baseMinSdk, minSdk, targetSdk)) {
+        null -> return null
+        BaseSdkChange.MINIMUM -> R.string.build_error_base_sdk_minimum
+        BaseSdkChange.BOTH -> R.string.build_error_base_sdk_both
+    }
+    return context.getString(message, packageName, baseMinSdk, minSdk, targetSdk)
 }
 
 internal fun signingSchemeProblem(
@@ -242,7 +286,8 @@ private fun freezeBaseApk(
     if (base != readInstalledBase(context, packageName) || target.length() != base.size) {
         throw IOException(context.getString(R.string.build_error_base_changed, packageName))
     }
-    if (manifestRequiresSplits(readBuildManifest(target))) {
+    val manifest = readBuildManifest(target)
+    if (manifestRequiresSplits(manifest)) {
         throw IOException(context.getString(R.string.build_error_base_split, packageName))
     }
     val archive = context.packageManager.readBaseArchive(target)
@@ -252,11 +297,13 @@ private fun freezeBaseApk(
     if (!archive.splitNames.isNullOrEmpty()) {
         throw IOException(context.getString(R.string.build_error_base_split, packageName))
     }
+    val minSdk = frozenBaseMinSdk(manifest, archive.applicationInfo?.minSdkVersion)
+        ?: throw BaseSdkException(context.getString(R.string.build_error_base_sdk_unknown, packageName))
     val metadata = archive.applicationInfo?.metaData
     val abi = metadata?.getInt("com.nekolaska.luajpp.try_loop_transfer") ?: 0
     val supportsInitReturnTable = metadata?.getInt("com.nekolaska.luajpp.init_return_table") == 1
     return FrozenBaseApk(
-        target, base.identity, base.path.toString(), base.modified.toMillis(), digest, abi, supportsInitReturnTable
+        target, base.identity, base.path.toString(), base.modified.toMillis(), digest, abi, minSdk, supportsInitReturnTable
     )
 }
 
@@ -372,11 +419,14 @@ private fun requireUnredirected(path: Path) {
 
 internal fun sha256(file: File, checkActive: () -> Unit): String = hashFile(file.toPath(), null, checkActive)
 
-internal fun hashFile(source: Path, target: Path?, checkActive: () -> Unit, expectedSize: Long? = null): String {
+internal fun hashFile(
+    source: Path, target: Path?, checkActive: () -> Unit, expectedSize: Long? = null,
+    buffer: ByteArray = ByteArray(64 * 1024)
+): String {
+    require(buffer.isNotEmpty())
     val digest = MessageDigest.getInstance("SHA-256")
     Files.newInputStream(source, NOFOLLOW_LINKS).use { input ->
         target?.let { Files.newOutputStream(it, CREATE_NEW) }.use { output ->
-            val buffer = ByteArray(64 * 1024)
             var remaining = expectedSize
             while (true) {
                 checkActive()

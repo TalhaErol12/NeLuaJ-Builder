@@ -2,6 +2,7 @@ package com.nekolaska.apk
 
 import com.nekolaska.data.BuildOptions
 import com.nekolaska.data.InitConfigContract
+import com.nekolaska.data.LuaCompileMode
 import com.nekolaska.data.ProjectInitValues
 import com.reandroid.app.AndroidManifest
 import com.reandroid.arsc.chunk.xml.AndroidManifestBlock
@@ -23,6 +24,66 @@ class BuildPipelineTest {
     @get:Rule
     val temp = TemporaryFolder()
 
+    // Opt in with a trusted R1_list fixture and two local bases. Never sign or install the outputs.
+    @Test
+    fun comparesUnsignedTemplateAcrossBasesAndLuaModes() {
+        val path = setting("NELUAJ_BUILDER_PAIR_DIR")
+        assumeTrue("Set NELUAJ_BUILDER_PAIR_DIR for paired exports", path != null)
+        val input = File(checkNotNull(path)).canonicalFile
+        val output = Files.createTempDirectory(input.toPath(), "pairs-").toFile()
+        val root = temp.newFolder().resolve("project")
+        snapshotProject(input.resolve("R1_list"), root)
+        val original = root.resolve("main.lua").readBytes()
+        val cache = temp.newFolder()
+        val scripts = mutableMapOf<LuaCompileMode, ByteArray>()
+        for (tag in listOf("debug", "standard")) {
+            val source = input.resolve("$tag.apk")
+            val file = source.copyTo(temp.newFolder().resolve("base.apk"))
+            val manifest = readBuildManifest(file)
+            val identity = ApkIdentity(checkNotNull(manifest.packageName), manifest.versionName,
+                checkNotNull(manifest.versionCode).toLong())
+            assertEquals(tag == "standard", manifest.packageName == "github.znzsofficial.neluaj.standard")
+            val abi = manifest.intMetadata("com.nekolaska.luajpp.try_loop_transfer")
+            val base = FrozenBaseApk(file, identity, source.path, source.lastModified(), sha256(file) {}, abi,
+                checkNotNull(frozenBaseMinSdk(manifest, null)),
+                manifest.intMetadata("com.nekolaska.luajpp.init_return_table") == 1)
+            val dex = dexEntries(file)
+            for (mode in LuaCompileMode.entries) {
+                val work = temp.newFolder()
+                val options = BuildOptions(
+                    luaMode = mode, deDex = false, skipSmaliComment = false, skipDexDebug = false,
+                    keepIcon = true, keepOpt = true, keepAService = true, keepWService = true,
+                    keepLuaService = true, keepNotificationService = true, v1 = true, v2 = true, v3 = false, v4 = false
+                )
+                val project = FrozenProject(root, true, work.resolve("compiled").takeIf { options.compileLua }, mode)
+                val config = project.prepareInitConfig("R1_list", abi, !base.supportsInitReturnTable)
+                project.prepareLua(abi) {}
+                val preflight = BuildPreflight(base, project, config, options, "", "app.apk", "R1_list")
+                val logs = mutableListOf<String>()
+                val apk = runBlocking { assembleUnsignedApk(cache, work, preflight, log = { logs.add(it) }) }
+                assertEquals(mode != LuaCompileMode.AS_IS, "Restored from decompile cache." in logs)
+                assertEquals(dex, dexEntries(apk))
+                val script = ZipFile(apk).use { zip ->
+                    zip.getInputStream(zip.getEntry("assets/main.lua")).use { it.readBytes() }
+                }
+                if (options.compileLua) assertEquals(0x1b, script.first().toInt()) else assertArrayEquals(original, script)
+                if (tag == "debug") scripts[mode] = script else assertArrayEquals(scripts.getValue(mode), script)
+                val name = "$tag-" + mode.recordValue
+                val record = preflight.buildRecord(emptyList())
+                assertEquals(mode.recordValue, record.getProperty("lua.mode"))
+                assertEquals(options.compileLua.toString(), record.getProperty("lua.precompiled"))
+                assertEquals(base.sha256, record.getProperty("base.sha256"))
+                assertEquals("R1_list", record.getProperty("project.path"))
+                assertEquals("26", record.getProperty("app.minSdk"))
+                assertEquals("33", record.getProperty("app.targetSdk"))
+                output.resolve("$name.properties").outputStream().use { record.store(it, "Unsigned preflight only") }
+                apk.copyTo(output.resolve("$name.apk"))
+            }
+        }
+        assertTrue(!scripts.getValue(LuaCompileMode.DEBUG).contentEquals(scripts.getValue(LuaCompileMode.STRIPPED)))
+        assertArrayEquals(original, root.resolve("main.lua").readBytes())
+    }
+
     @Test
     fun rebuildsRealBaseWithOnlyLuaServiceRemoved() {
         val path = setting(BASE_APK_SETTING)
@@ -39,13 +100,14 @@ class BuildPipelineTest {
         val requiredBaseServices = listOf(
             luaService,
             "com.androlua.LuaNotificationListenerService",
-            "com.androlua.LuaSandboxService",
-            "com.nekolaska.ai.AgentKeepAliveService"
+            "com.androlua.LuaSandboxService"
         )
         assertTrue(
             "Fixture is missing services: ${requiredBaseServices - baseServices.toSet()}",
             baseServices.containsAll(requiredBaseServices)
         )
+        assertEquals(basePackage != "github.znzsofficial.neluaj.standard",
+            "com.nekolaska.ai.AgentKeepAliveService" in baseServices)
         val baseAuthorities = baseManifest.providerAuthorities()
         assertTrue("Fixture is missing the base file provider authority", "$basePackage.fileprovider" in baseAuthorities)
 
@@ -102,7 +164,8 @@ class BuildPipelineTest {
         project.prepareLua(luaAbi) {}
         val preflight = BuildPreflight(
             base = FrozenBaseApk(
-                frozenBase, baseIdentity, source.path, source.lastModified(), sha256(frozenBase) {}, luaAbi, supportsInitTable
+                frozenBase, baseIdentity, source.path, source.lastModified(), sha256(frozenBase) {}, luaAbi,
+                checkNotNull(frozenBaseMinSdk(baseManifest, null)), supportsInitTable
             ),
             project = project,
             config = config,
@@ -111,15 +174,25 @@ class BuildPipelineTest {
             apkName = createApkName(config.appName, config.versionName, config.packageName, config.versionCode)
         )
         val cacheRoot = temp.newFolder("cache")
+        val suffixPath = "assets/PublicSuffixDatabase.list"
+        val suffixList = ZipFile(frozenBase).use { zip ->
+            zip.getEntry(suffixPath)?.let { zip.getInputStream(it).use { input -> input.readBytes() } }
+        }
         val logs = mutableListOf<String>()
         fun rebuild(inWorkspace: File): File {
             logs.clear()
-            return runBlocking {
+            val rebuilt = runBlocking {
                 assembleUnsignedApk(
                     cacheRoot = cacheRoot, workspace = inWorkspace, preflight = preflight,
                     log = { logs.add(it) }, selectSmali = { error("Smali selection was requested with deDex disabled") }
                 )
             }
+            ZipFile(rebuilt).use { zip ->
+                val actualList = zip.getEntry(suffixPath)?.let { zip.getInputStream(it).use { input -> input.readBytes() } }
+                assertArrayEquals(suffixList, actualList)
+                assertTrue(zip.getEntry("assets/activities/home/HomeActivity.lua") == null)
+            }
+            return rebuilt
         }
 
         val baseDex = dexEntries(frozenBase)
@@ -131,6 +204,11 @@ class BuildPipelineTest {
         // Simulate Android evicting one cache file while leaving the marker and manifest in place.
         val decodedCache = BuildWorkspace.decompileCache(cacheRoot)
         val cachedDex = decodedCache.resolve("dex/classes2.dex")
+        val originalSize = cachedDex.length()
+        cachedDex.outputStream().use { it.write(ByteArray(originalSize.toInt())) }
+        assertEquals(originalSize, cachedDex.length())
+        assertEquals(baseDex, dexEntries(rebuild(temp.newFolder("same-size-recovery"))))
+        assertEquals(1, logs.count { it == "Decompiling base APK..." })
         val removedDex = Files.move(cachedDex.toPath(), temp.root.resolve("evicted-classes2.dex").toPath()).toFile()
         assertTrue(BuildWorkspace.decompileCacheMarker(cacheRoot).isFile)
         assertTrue(decodedCache.resolve("AndroidManifest.xml").isFile)

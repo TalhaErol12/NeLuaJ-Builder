@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_mode_title">Lua 輸出</string>
+    <string name="lua_mode_as_is">原樣保留</string>
+    <string name="lua_mode_debug">偵錯位元組碼</string>
+    <string name="lua_mode_stripped">精簡位元組碼</string>
+    <string name="lua_hint_as_is">檢查相容性，逐位元組複製 .lua 和 .luac 檔案。</string>
+    <string name="lua_hint_debug">編譯 .lua，保留專案相對路徑和行號。已有位元組碼缺少的行號無法復原。原樣複製 .luac。</string>
+    <string name="lua_hint_stripped">編譯 .lua，移除原始碼檔名和行號，常數仍可能保留。原樣複製 .luac。</string>
+    <string name="lua_mode_review">Lua · %1$s</string>
+    <string name="lua_mode_check">檢查 Lua 相容性 · %1$s</string>
+</resources>

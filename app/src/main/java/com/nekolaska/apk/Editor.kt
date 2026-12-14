@@ -37,12 +37,7 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
         if (!apkFile.isFile) {
             throw IOException("Base APK does not exist: ${apkFile.absolutePath}")
         }
-        val cacheKey = decompileCacheKey(base, options)
-        if (restoreDecompileCache(cacheKey, checkActive)) {
-            logCallback("Restored from decompile cache.")
-        } else {
-            clearDecodedDirectory(cacheDir)
-            logCallback("Decompiling base APK...")
+        decodeBase(base, options, checkActive) {
             val args = mutableListOf("-i", apkFile.absolutePath, "-o", cacheDir.absolutePath, "-f")
             if (!options.deDex) args.add("-dex")
             else {
@@ -56,11 +51,6 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
             args.add("-load-dex")
             args.add("0")
             Decompiler2.execute(logCallback, *args.toTypedArray())
-
-            checkActive()
-            clearAssets(cacheDir, keepDexOpt = true)
-            logCallback("Caching decompiled result...")
-            saveDecompileCache(cacheKey, checkActive)
         }
 
         checkActive()
@@ -77,7 +67,9 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
         clearAssets(cacheDir, keepDexOpt = options.keepOpt)
 
         logCallback("Copying project assets...")
-        project.copyAssets(cacheDir.resolve("root/assets"), checkActive)
+        val assets = cacheDir.resolve("root/assets")
+        project.copyAssets(assets, checkActive)
+        RuntimeAssets.restore(apkFile, assets)
 
         if (project.welcome != null) {
             logCallback("Generating welcome screen...")
@@ -103,8 +95,42 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
         }
     }
 
+    /** Cache only the decoded base, before applying project files or build-specific overrides. */
+    internal fun decodeBase(
+        base: FrozenBaseApk,
+        options: BuildOptions,
+        checkActive: () -> Unit,
+        decompile: () -> Unit
+    ) {
+        checkActive()
+        val cacheKey = decompileCacheKey(base, options)
+        val started = System.nanoTime()
+        if (restoreDecompileCache(cacheKey, checkActive)) {
+            logCallback("Restored from decompile cache.")
+            logCallback("Cache restore: ${(System.nanoTime() - started) / 1_000_000} ms")
+        } else {
+            clearCacheEntry(cacheDir)
+            logCallback("Decompiling base APK...")
+            val decodeStarted = System.nanoTime()
+            decompile()
+            logCallback("Base decode: ${(System.nanoTime() - decodeStarted) / 1_000_000} ms")
+
+            checkActive()
+            clearAssets(cacheDir, keepDexOpt = true)
+            logCallback("Caching decompiled result...")
+            val cacheStarted = System.nanoTime()
+            try {
+                saveDecompileCache(cacheKey, checkActive)
+                logCallback("Cache write: ${(System.nanoTime() - cacheStarted) / 1_000_000} ms")
+            } catch (_: IOException) {
+                checkActive()
+                logCallback("Could not store decompile cache. Continuing with the decoded base.")
+            }
+        }
+    }
+
     private fun decompileCacheKey(base: FrozenBaseApk, options: BuildOptions): Map<String, String> = buildMap {
-        put("format", "1")
+        put("format", "2")
         put("base.path", base.sourcePath)
         put("base.size", base.file.length().toString())
         put("base.sha256", base.sha256)
@@ -113,8 +139,10 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
     }
 
     private fun restoreDecompileCache(key: Map<String, String>, checkActive: () -> Unit): Boolean {
+        val markerPath = decompileCacheMarker.toPath()
+        if (!Files.isRegularFile(markerPath, NOFOLLOW_LINKS)) return false
         val marker = try {
-            Properties().apply { decompileCacheMarker.inputStream().use(::load) }
+            Properties().apply { Files.newInputStream(markerPath, NOFOLLOW_LINKS).use(::load) }
         } catch (_: IOException) {
             return false
         } catch (_: IllegalArgumentException) {
@@ -123,23 +151,20 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
         // Markers without an inventory (including the legacy format) cannot prove a complete restore.
         if (key.any { (name, value) -> marker.getProperty(name) != value }) return false
         return try {
-            clearDecodedDirectory(cacheDir)
+            clearCacheEntry(cacheDir)
             val entries = readDecodedTree(decompileCache, cacheDir, checkActive)
-            marker == cacheMarker(key, entries) && entries == readDecodedTree(cacheDir, null, checkActive)
+            marker == cacheMarker(key, entries)
         } catch (_: IOException) {
             false // Android can remove cache files between reading the marker and copying the tree.
         }
     }
 
     private fun saveDecompileCache(key: Map<String, String>, checkActive: () -> Unit) {
-        Files.deleteIfExists(decompileCacheMarker.toPath())
-        clearDecodedDirectory(decompileCache)
+        clearCacheEntry(decompileCacheMarker)
+        clearCacheEntry(decompileCache)
         val pendingMarker = cacheDir.resolveSibling(decompileCacheMarker.name)
         try {
             val entries = readDecodedTree(cacheDir, decompileCache, checkActive)
-            if (entries != readDecodedTree(decompileCache, null, checkActive)) {
-                throw IOException("Decompile cache changed while it was being saved")
-            }
             checkActive()
             pendingMarker.outputStream().use { output ->
                 cacheMarker(key, entries).store(output, "Decoded APK cache")
@@ -147,7 +172,13 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
             Files.move(pendingMarker.toPath(), decompileCacheMarker.toPath(), ATOMIC_MOVE)
         } catch (error: Exception) {
             pendingMarker.delete()
-            decompileCache.deleteRecursively()
+            // The missing marker invalidates this partial copy. Preserve the
+            // original failure (including cancellation) if cleanup also fails.
+            try {
+                clearCacheEntry(decompileCache)
+            } catch (cleanup: IOException) {
+                error.addSuppressed(cleanup)
+            }
             throw error
         }
     }
@@ -159,15 +190,18 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
         for ((path, info) in entries) setProperty("entry/$path", info)
     }
 
-    private fun readDecodedTree(source: File, copyTo: File?, checkActive: () -> Unit): Map<String, String> {
+    // Hash the same bytes we copy. A later eviction or same-length edit is
+    // detected on restore, without a second walk of the entire Smali tree.
+    private fun readDecodedTree(source: File, copyTo: File, checkActive: () -> Unit): Map<String, String> {
         val sourcePath = source.toPath()
-        val targetPath = copyTo?.toPath()
+        val targetPath = copyTo.toPath()
+        val buffer = ByteArray(64 * 1024)
         val entries = mutableMapOf<String, String>()
         Files.walkFileTree(sourcePath, object : SimpleFileVisitor<Path>() {
             override fun preVisitDirectory(dir: Path, attrs: BasicFileAttributes): FileVisitResult {
                 checkActive()
                 val relative = sourcePath.relativize(dir)
-                targetPath?.let { Files.createDirectory(it.resolve(relative)) }
+                Files.createDirectory(targetPath.resolve(relative))
                 entries[relative.toString()] = "directory"
                 return FileVisitResult.CONTINUE
             }
@@ -176,8 +210,8 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
                 checkActive()
                 val relative = sourcePath.relativize(file)
                 if (!attrs.isRegularFile) throw IOException("Unsupported decoded entry: $relative")
-                targetPath?.let { Files.copy(file, it.resolve(relative), NOFOLLOW_LINKS) }
-                entries[relative.toString()] = "file:${attrs.size()}"
+                val digest = hashFile(file, targetPath.resolve(relative), checkActive, attrs.size(), buffer)
+                entries[relative.toString()] = "file:$digest"
                 return FileVisitResult.CONTINUE
             }
         })
@@ -187,9 +221,21 @@ class Editor(cacheRoot: File, workspace: File, val logCallback: LogCallback) {
         return entries
     }
 
-    private fun clearDecodedDirectory(directory: File) {
-        if (directory.exists() && !directory.deleteRecursively()) {
-            throw IOException("Cannot clear decoded directory: ${directory.absolutePath}")
-        }
+    // A damaged marker can itself be a directory. Never follow links when removing stale entries.
+    private fun clearCacheEntry(entry: File) {
+        val path = entry.toPath()
+        if (Files.notExists(path, NOFOLLOW_LINKS)) return
+        Files.walkFileTree(path, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                Files.deleteIfExists(file)
+                return FileVisitResult.CONTINUE
+            }
+
+            override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+                if (exc != null) throw exc
+                Files.deleteIfExists(dir)
+                return FileVisitResult.CONTINUE
+            }
+        })
     }
 }

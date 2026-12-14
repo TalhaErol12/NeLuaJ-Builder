@@ -14,19 +14,19 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.edit
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentTransaction
 import androidx.lifecycle.lifecycleScope
 import com.nekolaska.Builder.R
 import com.nekolaska.Builder.databinding.ActivityMainBinding
-import com.nekolaska.Builder.databinding.DialogSetBaseBinding
 import com.nekolaska.apk.BuildWorkspace
 import com.nekolaska.apk.MissingSigningKeyException
 import com.nekolaska.apk.MySigner
 import com.nekolaska.apk.SigningIdentityChangedException
 import com.nekolaska.apk.SigningSettings
+import com.nekolaska.dialog.BaseRuntimeDialog
 import com.nekolaska.dialog.SignConfigDialog
+import com.nekolaska.fragments.AppProcessFragment
 import com.nekolaska.fragments.NeedPermissionFragment
 import com.nekolaska.fragments.ProjectListFragment
 import com.nekolaska.fragments.ProjectDetailFragment
@@ -295,25 +295,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     fun openBaseSettings() {
-        alertDialog(getString(R.string.ask_modify_base)) {
-            val dialogBinding = DialogSetBaseBinding.inflate(layoutInflater)
-            val preference = getSharedPreferences("config", MODE_PRIVATE)
-            setView(dialogBinding.root)
-            positiveButton(android.R.string.ok) {
-                val baseApkPackage = dialogBinding.etDialogSetBase.text.toString()
-                preference.edit {
-                    if (baseApkPackage.isEmpty()) {
-                        remove("baseApkPackage")
-                    } else {
-                        putString("baseApkPackage", baseApkPackage)
-                    }
-                }
-            }
-            setNegativeButton(android.R.string.cancel, null)
-            dialogBinding.etDialogSetBase.setText(
-                preference.getString("baseApkPackage", "github.znzsofficial.neluaj")
-            )
-        }
+        val options = currentFragment as? AppProcessFragment
+        if (options != null) options.showBaseSettings(this) else BaseRuntimeDialog(this).show()
     }
 
     fun openSigningManager() {

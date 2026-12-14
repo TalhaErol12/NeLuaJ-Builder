@@ -42,8 +42,15 @@ public class Decompiler extends CommandExecutor<DecompileOptions> {
         DecompileOptions options = getOptions();
         delete(options.outputFile);
         logMessage("Loading ...");
-        ApkModule apkModule=ApkModule.loadApkFile(this,
-                options.inputFile, options.getFrameworks());
+        ApkModule apkModule = ApkModule.loadApkFile(this, options.inputFile, options.getFrameworks());
+        try {
+            decode(apkModule, options);
+        } finally {
+            apkModule.close();
+        }
+    }
+
+    private void decode(ApkModule apkModule, DecompileOptions options) throws IOException {
         apkModule.setPreferredFramework(options.frameworkVersion);
         if(options.signaturesDirectory != null){
             dumpSignatureBlock();

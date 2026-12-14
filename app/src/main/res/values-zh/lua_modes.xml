@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lua_mode_title">Lua 输出</string>
+    <string name="lua_mode_as_is">原样保留</string>
+    <string name="lua_mode_debug">调试字节码</string>
+    <string name="lua_mode_stripped">精简字节码</string>
+    <string name="lua_hint_as_is">检查兼容性，逐字节复制 .lua 和 .luac 文件。</string>
+    <string name="lua_hint_debug">编译 .lua，保留工程相对路径和行号。已有字节码缺失的行号无法恢复。原样复制 .luac。</string>
+    <string name="lua_hint_stripped">编译 .lua，去除源码名和行号，常量仍可能保留。原样复制 .luac。</string>
+    <string name="lua_mode_review">Lua · %1$s</string>
+    <string name="lua_mode_check">检查 Lua 兼容性 · %1$s</string>
+</resources>

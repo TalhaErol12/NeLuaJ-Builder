@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="build_error_base_sdk_unknown">Cannot verify the minimum SDK for %1$s. Choose a base APK with a valid minimum SDK and try again.</string>
+    <string name="build_error_base_sdk_minimum">%1$s requires API %2$d or higher. This project uses min_sdk %3$d and target_sdk %4$d. Choose a compatible base or raise min_sdk in init.lua to at least %2$d.</string>
+    <string name="build_error_base_sdk_both">%1$s requires API %2$d or higher. This project uses min_sdk %3$d and target_sdk %4$d. Choose a compatible base or raise both values in init.lua to at least %2$d. Keep target_sdk at or above min_sdk.</string>
+</resources>
