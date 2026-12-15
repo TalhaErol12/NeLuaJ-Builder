@@ -1,0 +1,5 @@
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="lua_builds" path="LuaJ/Builds/" />
+    <cache-path name="verified_history_apks" path="history-apks/" />
+    <cache-path name="nelua_outputs" path="nelua-outputs/" />
+</paths>

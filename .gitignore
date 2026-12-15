@@ -32,3 +32,4 @@ Desktop.ini
 
 # Release output
 /app/release/
+/bundle-runtime/build/

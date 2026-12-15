@@ -39,7 +39,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlin {
-        jvmToolchain(17)
+        // The optional VM JAR contains JDK 21 classes. Android output stays at JVM 17.
+        jvmToolchain(if (providers.gradleProperty("neluaTemplate").isPresent) 21 else 17)
+        compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
     buildFeatures {
         viewBinding = true
@@ -57,6 +59,28 @@ android {
                 "Builder-$formattedDateTime-$ver.APK";
         }
     }
+}
+
+// An explicit local experiment. Ordinary Debug and Release builds retain only the legacy path.
+providers.gradleProperty("neluaTemplate").orNull?.let { template ->
+    val checkout = rootProject.file(providers.gradleProperty("neluaCheckout").orElse("../NeLuaJ+").get())
+    val hostJar = rootProject.file(providers.gradleProperty("neluaHostJar").get())
+    val sourceApk = rootProject.file(template)
+    require(sourceApk.isFile && hostJar.isFile) { "Build the Android host JAR and Runtime template first" }
+    val staged = layout.buildDirectory.dir("generated/nelua-template")
+    val stage = tasks.register<Sync>("stageNeLuaTemplate") {
+        from(sourceApk) { rename { "nelua-template.apk" } }
+        into(staged)
+    }
+    android.sourceSets.getByName("debug").apply {
+        manifest.srcFile("src/nelua/AndroidManifest.xml")
+        java.srcDirs("src/nelua/java", checkout.resolve("language/src/main/java"),
+            checkout.resolve("phone-compiler/src/main/java"))
+        res.srcDir("src/nelua/res")
+        assets.srcDir(staged.get().asFile)
+    }
+    dependencies.add("debugImplementation", files(hostJar))
+    tasks.matching { it.name == "mergeDebugAssets" }.configureEach { dependsOn(stage) }
 }
 
 // Clean only this invocation's private directories, after the worker has released APK handles.

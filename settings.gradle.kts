@@ -24,3 +24,7 @@ dependencyResolutionManagement {
 rootProject.name = "NeLuaJ+ Builder"
 include(":app")
 
+
+// Explicit desktop experiment. No dependencies enter the production Builder APK.
+if (providers.gradleProperty("neluaBundle").isPresent || providers.gradleProperty("neluaHybridSources").isPresent ||
+    providers.gradleProperty("neluaBuildTemplate").orNull == "true") include(":bundle-runtime")

@@ -1,5 +1,9 @@
 # NeLuaJ+ Builder
 
+主线用于 NeLua 开发。已发布的 LuaJ++ 工具链保留在 `legacy` 分支，按标签查看 [Builder 1.3.4](https://github.com/znzsofficial/NeLuaJ-Builder/tree/legacy-1.3.4) 与[本体 77](https://github.com/znzsofficial/NeLuaJ/tree/legacy-77)。
+
+[NeLua 实验打包](bundle-runtime/README.md)支持由同签名 IDE 向手机端实验 Builder 发送工程快照，编译、打包、安装或另存为独立 APK。另保留电脑端 Gradle 入口。普通 Builder 和已有底包仍按下文使用。
+
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com/)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-26-orange.svg)]()
