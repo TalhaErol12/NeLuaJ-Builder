@@ -23,21 +23,14 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
 
-      - name: Build
+      - name: Build APK
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
-
-      - name: Find generated APKs
-        run: |
-          echo "Searching repository for APK files..."
-          find . -type f -iname "*.apk" -print
-          echo "Searching build output directories..."
-          find . -type d -path "*/build/outputs/*" -print
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NeLuaJ-Builder
-          path: '**/*.apk'
+          path: app/build/outputs/apk/release/*.APK
           if-no-files-found: error
