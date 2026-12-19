@@ -10,36 +10,34 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
 
-      - name: Set up JDK 21
+      - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: gradle
 
-      - name: Install Android SDK Platform 37.2
+      - name: Install Android SDK
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
 
-      - name: Grant execute permission
-        run: chmod +x gradlew
-
-      - name: Build release APK
+      - name: Build
         run: |
+          chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Verify APK output
+      - name: Find generated APKs
         run: |
-          echo "Checking release APK directory..."
-          ls -lah app/build/outputs/apk/release/
-          find app/build/outputs/apk/release/ -type f -name "*.apk"
+          echo "Searching repository for APK files..."
+          find . -type f -iname "*.apk" -print
+          echo "Searching build output directories..."
+          find . -type d -path "*/build/outputs/*" -print
 
-      - name: Upload release APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NeLuaJ-Builder
-          path: app/build/outputs/apk/release/*.apk
+          path: '**/*.apk'
           if-no-files-found: error
