@@ -23,14 +23,30 @@ jobs:
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2"
 
-      - name: Build APK
+      - name: Build Debug APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon :app:assembleRelease
+          ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Locate and verify APK
+        run: |
+          APK=$(find app/build/outputs/apk/debug -type f -iname "*.apk" | head -n 1)
+
+          if [ -z "$APK" ]; then
+            echo "Debug APK was not generated."
+            find app/build/outputs -type f -print
+            exit 1
+          fi
+
+          mkdir -p dist
+          cp "$APK" dist/NeLuaJ-Builder-debug.apk
+
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | head -n 1)
+          "$APKSIGNER" verify dist/NeLuaJ-Builder-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: NeLuaJ-Builder
-          path: app/build/outputs/apk/release/*.APK
+          name: NeLuaJ-Builder-debug
+          path: dist/NeLuaJ-Builder-debug.apk
           if-no-files-found: error
